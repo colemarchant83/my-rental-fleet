@@ -53,9 +53,6 @@ export default function DeleteAccountPage() {
       </Text>
 
       <Text style={styles.heading}>Contact</Text>
-      <Text style={styles.body}>Diamond CM LLC</Text>
-      <Text style={styles.body}>85 W Combs Rd, Ste 101, PMB 251</Text>
-      <Text style={styles.body}>San Tan Valley, AZ 85140</Text>
       <Text style={styles.body}>support@my-rental-fleet.com</Text>
       <Pressable onPress={() => router.push('/privacy')}>
         <Text style={styles.link}>Privacy policy</Text>
