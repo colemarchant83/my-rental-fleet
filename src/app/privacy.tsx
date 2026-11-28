@@ -105,7 +105,7 @@ export default function Privacy() {
 
       <Text style={styles.heading}>8. Your choices</Text>
       <Text style={styles.body}>
-        You can review and correct fleet and inspection information in the Service. You can delete a photo during an inspection, delete a record, or delete a machine and the files stored with it. You can save a copy of a card before it is deleted. You can delete the account in the app, or ask us to close it by emailing support@my-rental-fleet.com.
+        You can review and correct fleet and inspection information in the Service. You can delete a photo during an inspection, delete a record, or delete a machine and the files stored with it. You can save a copy of a card before it is deleted. You can delete the account in the app, or ask us to close it by emailing support@my-rental-fleet.com. The steps are on the delete-account page.
       </Text>
       <Text style={styles.body}>
         Depending on where you live in the United States, you may have a right to know, to access, to correct, or to delete personal information, a right to appeal a refusal, and a right to opt out of the sale or sharing of personal information. We do not sell personal information and we do not share it for cross-context behavioral advertising. We will not discriminate against you for using a privacy right.
@@ -130,6 +130,9 @@ export default function Privacy() {
       <Text style={styles.body}>85 W Combs Rd, Ste 101, PMB 251</Text>
       <Text style={styles.body}>San Tan Valley, AZ 85140</Text>
       <Text style={styles.body}>support@my-rental-fleet.com</Text>
+      <Pressable onPress={() => router.push('/delete-account')}>
+        <Text style={styles.link}>Delete your account</Text>
+      </Pressable>
       <Pressable onPress={() => router.push('/terms')}>
         <Text style={styles.link}>Terms and conditions</Text>
       </Pressable>

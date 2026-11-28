@@ -80,7 +80,7 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Pro
 
 function playOpeningSplash() {
   if (typeof sessionStorage === 'undefined') return true;
-  if (typeof window !== 'undefined' && (window.location.pathname.startsWith('/privacy') || window.location.pathname.startsWith('/terms'))) return false;
+  if (typeof window !== 'undefined' && (window.location.pathname.startsWith('/privacy') || window.location.pathname.startsWith('/terms') || window.location.pathname.startsWith('/delete-account'))) return false;
   return sessionStorage.getItem('fleet-opened') !== '1';
 }
 
@@ -92,7 +92,7 @@ export default function RootLayout() {
   const [signedIn, setSignedIn] = useState(false);
   const [verified, setVerified] = useState(false);
   const sharing = path.startsWith('/share');
-  const legal = path.startsWith('/privacy') || path.startsWith('/terms');
+  const legal = path.startsWith('/privacy') || path.startsWith('/terms') || path.startsWith('/delete-account');
   const { width } = useWindowDimensions();
   const claimed = useRef('');
   useEffect(() => {
@@ -278,6 +278,7 @@ export default function RootLayout() {
       <Stack.Screen name="share" options={{ title: 'Rental card', headerBackVisible: false }} />
       <Stack.Screen name="privacy" options={{ headerShown: false }} />
       <Stack.Screen name="terms" options={{ headerShown: false }} />
+      <Stack.Screen name="delete-account" options={{ headerShown: false }} />
       <Stack.Screen name="problems" options={{ header: () => <ScreenHeader /> }} />
       <Stack.Screen name="plan" options={{ title: 'Plan test', header: () => <ScreenHeader /> }} />
     </Stack>
