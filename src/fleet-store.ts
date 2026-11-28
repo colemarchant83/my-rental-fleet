@@ -716,7 +716,7 @@ export async function rememberCover(vehicleId: string, sourceUri: string) {
 }
 
 function readableSyncError(error?: string) {
-  if (!error || /expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|unavailable/i.test(error)) return '';
+  if (!error || /expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|unavailable|no document to update/i.test(error)) return '';
   if (/abort|did not finish/i.test(error)) return 'The video is still on this phone. Leave this screen open while it uploads.';
   return error;
 }
@@ -965,6 +965,9 @@ async function pushRental(passed: LocalRental) {
   await updateDoc(doc(db, 'vehicles', rental.vehicleId), {
     status: status === 'closed' ? 'Available' : 'Out on rent',
     renterName: status === 'closed' ? deleteField() : rental.renterName,
+  }).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : '';
+    if (!/no document to update/i.test(message)) throw error;
   });
 
   const freshest = await current();
