@@ -653,7 +653,7 @@ export async function deleteRental(target: LocalRental) {
   if (target.remoteId) removals.push(deleteDoc(doc(db, 'rentals', target.remoteId)).catch(() => undefined));
   if (target.localId) {
     removals.push(
-      getDocs(query(collection(db, 'rentals'), where('localId', '==', target.localId)))
+      getDocs(query(collection(db, 'rentals'), where('ownerId', '==', currentOwnerId()), where('localId', '==', target.localId)))
         .then((snap) => Promise.all(snap.docs.map((item) => deleteDoc(item.ref).catch(() => undefined))))
         .catch(() => undefined),
     );
@@ -1405,8 +1405,8 @@ async function loadVehicleRentalPage(vehicleId: string, fromServer: boolean, old
   }
   const cursor = older ? historyCursor.get(vehicleId) : undefined;
   const rentalsQuery = cursor
-    ? query(collection(db, 'rentals'), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), startAfter(cursor), limit(HISTORY_ON_PHONE))
-    : query(collection(db, 'rentals'), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), limit(HISTORY_ON_PHONE));
+    ? query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), startAfter(cursor), limit(HISTORY_ON_PHONE))
+    : query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), limit(HISTORY_ON_PHONE));
   try {
     const snap = await getDocsFromServer(rentalsQuery);
     const last = snap.docs[snap.docs.length - 1];
@@ -1427,7 +1427,7 @@ async function loadVehicleRentalPage(vehicleId: string, fromServer: boolean, old
     }
     if (older) throw new Error('Older rentals could not be loaded.');
     if (fromServer) throw new Error('Rentals could not be loaded.');
-    const snap = await getDocs(query(collection(db, 'rentals'), where('vehicleId', '==', vehicleId)));
+    const snap = await getDocs(query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId)));
     historyDone.set(vehicleId, true);
     return rentalsFromSnap(snap, uid).sort((a, b) => b.createdAt - a.createdAt);
   }
@@ -1480,7 +1480,7 @@ export async function deleteVehicleRecord(vehicleId: string) {
 
 export async function fetchRentalByLocalId(localId: string) {
   const uid = currentOwnerId();
-  const snap = await getDocs(query(collection(db, 'rentals'), where('localId', '==', localId)));
+  const snap = await getDocs(query(collection(db, 'rentals'), where('ownerId', '==', uid), where('localId', '==', localId)));
   const first = snap.docs.find((item) => !item.get('ownerId') || item.get('ownerId') === uid);
   return first ? rentalFromDoc(first.id, first.data() as Record<string, unknown>) : undefined;
 }

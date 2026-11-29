@@ -96,7 +96,7 @@ async function pushRecord(record: MaintenanceRecord) {
 
 async function pullRecords(vehicleId: string) {
   const uid = currentOwnerId();
-  const snap = await getDocs(query(collection(db, 'maintenance'), where('vehicleId', '==', vehicleId)));
+  const snap = await getDocs(query(collection(db, 'maintenance'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId)));
   return snap.docs
     .filter((item) => !item.get('ownerId') || item.get('ownerId') === uid)
     .map((item) => fromCloud(item.id, item.data() as Record<string, unknown>));
