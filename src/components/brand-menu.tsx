@@ -53,6 +53,11 @@ export function BrandMenu() {
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
           <View style={[styles.menu, { top: spot.y, left: spot.x }]}>
+            {signedInEmail() ? (
+              <View style={styles.account}>
+                <Text style={styles.accountEmail}>{signedInEmail()}</Text>
+              </View>
+            ) : null}
             {isOperator() ? (
               <Pressable
                 style={styles.item}
@@ -178,7 +183,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: theme.line,
-    minWidth: 180,
+    minWidth: 220,
+    maxWidth: 300,
     paddingVertical: 4,
     shadowColor: '#1c1917',
     shadowOpacity: 0.16,
@@ -186,6 +192,14 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
+  account: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.line,
+  },
+  accountEmail: { color: theme.muted, fontWeight: '700', fontSize: 14 },
   item: { paddingHorizontal: 16, paddingVertical: 12 },
   itemText: { color: theme.text, fontWeight: '800', fontSize: 16 },
   deleteItem: { color: theme.danger, fontWeight: '800', fontSize: 16 },
