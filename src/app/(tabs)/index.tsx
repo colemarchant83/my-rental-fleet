@@ -68,6 +68,7 @@ export default function VehicleListScreen() {
           next = next.map((item) => {
             const local = savedById.get(item.id);
             if (!local?.status) return item;
+            if (isOutStatus(item.status) && !isOutStatus(local.status)) return item;
             return { ...item, status: local.status, renterName: local.renterName };
           });
         }
@@ -228,7 +229,7 @@ export default function VehicleListScreen() {
       ) : null}
       {vehicles.map((vehicle) => {
         const open = activeOpenRental(rentals, vehicle.id);
-        const out = !rentalsReady ? false : machineShowsOut(vehicle, rentals, vehicle.id);
+        const out = machineShowsOut(vehicle, rentals, vehicle.id);
         const shop = !out && (vehicle.status === 'In the shop' || vehicle.status === 'In Shop');
         const renter = open?.renterName;
         const cover = covers.find((item) => item.vehicleId === vehicle.id);
