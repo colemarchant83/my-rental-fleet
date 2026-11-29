@@ -196,13 +196,22 @@ export function clocksDisagree(phone?: string, server?: string) {
 
 async function serverNow() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return undefined;
+  if (Platform.OS !== 'web') {
+    const state = await NetInfo.fetch().catch(() => null);
+    if (state?.isConnected === false || state?.isInternetReachable === false) return undefined;
+  }
   try {
-    const ref = await addDoc(collection(db, 'clock'), { at: serverTimestamp() });
-    const snap = await getDoc(ref);
-    await deleteDoc(ref).catch(() => undefined);
-    const at = snap.get('at') as { toMillis?: () => number } | undefined;
-    const ms = at?.toMillis?.();
-    return ms ? new Date(ms).toISOString() : undefined;
+    return await Promise.race([
+      (async () => {
+        const ref = await addDoc(collection(db, 'clock'), { at: serverTimestamp() });
+        const snap = await getDoc(ref);
+        await deleteDoc(ref).catch(() => undefined);
+        const at = snap.get('at') as { toMillis?: () => number } | undefined;
+        const ms = at?.toMillis?.();
+        return ms ? new Date(ms).toISOString() : undefined;
+      })(),
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500)),
+    ]);
   } catch {
     return undefined;
   }
@@ -645,16 +654,34 @@ async function discardSideFiles(side?: InspectionSide) {
   await deleteStoredObject(side.videoUrl);
 }
 
+const DELETE_WAIT = 'This was not deleted. The connection did not answer. Check the signal and try again.';
+
+function orTimeout<T>(work: Promise<T>, ms = 12000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(DELETE_WAIT)), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 export async function deleteRental(target: LocalRental) {
   const rentals = await loadRentals();
   await discardSideFiles(target.checkout);
   await discardSideFiles(target.checkin);
   const removals: Promise<unknown>[] = [];
-  if (target.remoteId) removals.push(deleteDoc(doc(db, 'rentals', target.remoteId)).catch(() => undefined));
+  if (target.remoteId) removals.push(orTimeout(deleteDoc(doc(db, 'rentals', target.remoteId))).catch(() => undefined));
   if (target.localId) {
     removals.push(
-      getDocs(query(collection(db, 'rentals'), where('ownerId', '==', currentOwnerId()), where('localId', '==', target.localId)))
-        .then((snap) => Promise.all(snap.docs.map((item) => deleteDoc(item.ref).catch(() => undefined))))
+      orTimeout(getDocs(query(collection(db, 'rentals'), where('ownerId', '==', currentOwnerId()), where('localId', '==', target.localId))))
+        .then((snap) => Promise.all(snap.docs.map((item) => orTimeout(deleteDoc(item.ref)).catch(() => undefined))))
         .catch(() => undefined),
     );
   }
@@ -663,10 +690,10 @@ export async function deleteRental(target: LocalRental) {
   await saveRentals(remaining);
   const stillOut = remaining.some((rental) => rental.vehicleId === target.vehicleId && !rentalIsReturned(rental));
   if (target.status === 'out' && !stillOut) {
-    await updateDoc(doc(db, 'vehicles', target.vehicleId), {
+    await orTimeout(updateDoc(doc(db, 'vehicles', target.vehicleId), {
       status: 'Available',
       renterName: deleteField(),
-    }).catch(() => undefined);
+    })).catch(() => undefined);
   }
 }
 
@@ -1454,7 +1481,14 @@ export async function fetchAllVehicleRentals(vehicleId: string) {
 }
 
 export async function deleteVehicleRecord(vehicleId: string) {
-  const remote = await fetchAllVehicleRentals(vehicleId).catch(() => [] as LocalRental[]);
+  const uid = currentOwnerId();
+  let remote: LocalRental[] = [];
+  try {
+    const snap = await orTimeout(getDocs(query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId))));
+    remote = rentalsFromSnap(snap, uid);
+  } catch (error) {
+    if (error instanceof Error && error.message === DELETE_WAIT) throw error;
+  }
   const local = (await loadRentals()).filter((rental) => rental.vehicleId === vehicleId);
   const seen = new Set<string>();
   for (const rental of [...local, ...remote]) {
@@ -1470,10 +1504,10 @@ export async function deleteVehicleRecord(vehicleId: string) {
     await deleteStoredObject(cover.remoteUrl);
   }
   await saveCovers(covers.filter((item) => item.vehicleId !== vehicleId));
-  const snap = await getDoc(doc(db, 'vehicles', vehicleId)).catch(() => null);
+  const snap = await orTimeout(getDoc(doc(db, 'vehicles', vehicleId))).catch(() => null);
   const photoUrl = snap?.exists() ? String(snap.get('photoUrl') || '') : '';
   if (photoUrl) await deleteStoredObject(photoUrl);
-  await deleteDoc(doc(db, 'vehicles', vehicleId));
+  await orTimeout(deleteDoc(doc(db, 'vehicles', vehicleId)));
   const cached = (await loadCachedVehicles()).filter((item) => item.id !== vehicleId);
   await saveCachedVehicles(cached, true);
 }

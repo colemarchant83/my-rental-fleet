@@ -385,7 +385,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
           </View>
         </View>
       </Modal>
-      <Modal visible={confirming} transparent animationType="fade" onRequestClose={() => { if (!deleting) setConfirming(false); }}>
+      <Modal visible={confirming} transparent animationType="fade" onRequestClose={() => setConfirming(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.spotTitle}>Confirm delete</Text>
@@ -404,7 +404,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
               <Text style={styles.deleteText}>{deleting ? 'Deleting...' : 'Confirm delete'}</Text>
             </Pressable>
             {deleteError ? <Text style={styles.deleteError}>{deleteError}</Text> : null}
-            <Pressable style={styles.cancel} onPress={() => setConfirming(false)} disabled={deleting}>
+            <Pressable style={styles.cancel} onPress={() => setConfirming(false)}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </View>

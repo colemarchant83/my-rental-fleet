@@ -6,6 +6,24 @@ import { proofTimes, type PhotoRef } from './fleet-store';
 import { contentTypeFor, deleteStoredFile } from './media';
 import { beginUpload, deleteStoredObject } from './r2';
 
+const DELETE_WAIT = 'This was not deleted. The connection did not answer. Check the signal and try again.';
+
+function orTimeout<T>(work: Promise<T>, ms = 12000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(DELETE_WAIT)), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 const KEY = 'fleet.maintenance.v1';
 
 export type MaintenanceRecord = {
@@ -77,7 +95,7 @@ function fromCloud(id: string, data: Record<string, unknown>): MaintenanceRecord
 }
 
 async function pushRecord(record: MaintenanceRecord) {
-  await setDoc(doc(db, 'maintenance', record.localId), {
+  await orTimeout(setDoc(doc(db, 'maintenance', record.localId), {
     localId: record.localId,
     vehicleId: record.vehicleId,
     ownerId: currentOwnerId(),
@@ -91,12 +109,12 @@ async function pushRecord(record: MaintenanceRecord) {
     savedAt: record.savedAt,
     ...(record.notesAt ? { notesAt: record.notesAt } : {}),
     ...(record.serverSavedAt ? { serverSavedAt: record.serverSavedAt } : {}),
-  });
+  }));
 }
 
 async function pullRecords(vehicleId: string) {
   const uid = currentOwnerId();
-  const snap = await getDocs(query(collection(db, 'maintenance'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId)));
+  const snap = await orTimeout(getDocs(query(collection(db, 'maintenance'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId))));
   return snap.docs
     .filter((item) => !item.get('ownerId') || item.get('ownerId') === uid)
     .map((item) => fromCloud(item.id, item.data() as Record<string, unknown>));
@@ -115,15 +133,19 @@ async function fillServerTimes(records: MaintenanceRecord[]) {
 export async function loadMaintenance(vehicleId: string) {
   const local = await fillServerTimes(await readAll());
   let remote: MaintenanceRecord[] = [];
+  let remoteFailed = false;
   try {
     remote = await pullRecords(vehicleId);
   } catch {
     remote = [];
+    remoteFailed = true;
   }
   const remoteIds = new Set(remote.map((record) => record.localId));
-  for (const record of local) {
-    if (record.vehicleId === vehicleId && !remoteIds.has(record.localId)) {
-      await pushRecord(record).catch(() => undefined);
+  if (!remoteFailed) {
+    for (const record of local) {
+      if (record.vehicleId === vehicleId && !remoteIds.has(record.localId)) {
+        await pushRecord(record).catch(() => undefined);
+      }
     }
   }
   const byId = new Map<string, MaintenanceRecord>();
@@ -152,7 +174,7 @@ export async function loadMaintenance(vehicleId: string) {
 export async function deleteMaintenance(localId: string) {
   const records = await readAll();
   const target = records.find((record) => record.localId === localId);
-  await deleteDoc(doc(db, 'maintenance', localId));
+  await orTimeout(deleteDoc(doc(db, 'maintenance', localId)));
   for (const photo of target?.photos ?? []) {
     await deleteStoredObject(photo.remoteUrl);
     await deleteStoredFile(photo.localUri);

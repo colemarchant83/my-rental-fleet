@@ -153,7 +153,7 @@ export function BrandMenu() {
         </View>
       </Modal>
 
-      <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => { if (!deleting) setConfirm(false); }}>
+      <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => setConfirm(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Confirm delete</Text>
@@ -164,7 +164,7 @@ export function BrandMenu() {
             <Pressable style={styles.deleteWide} disabled={deleting} onPress={() => void remove()}>
               {deleting ? <ActivityIndicator color={theme.white} /> : <Text style={styles.deleteText}>Confirm delete</Text>}
             </Pressable>
-            <Pressable style={styles.cancel} disabled={deleting} onPress={() => setConfirm(false)}>
+            <Pressable style={styles.cancel} onPress={() => setConfirm(false)}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </View>

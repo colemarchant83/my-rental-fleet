@@ -319,7 +319,7 @@ export default function MaintenanceEntryScreen() {
                   <Text style={styles.deleteText}>{deleting ? 'Deleting...' : 'Delete record'}</Text>
                 </Pressable>
                 {error ? <Text style={styles.error}>{error}</Text> : null}
-                <Pressable style={styles.cancel} onPress={() => setConfirming(false)} disabled={deleting}>
+                <Pressable style={styles.cancel} onPress={() => setConfirming(false)}>
                   <Text style={styles.cancelText}>Cancel</Text>
                 </Pressable>
               </View>

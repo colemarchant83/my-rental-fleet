@@ -350,12 +350,27 @@ export async function persistMedia(uri: string, fallbackExt: string) {
 
 export async function deleteStoredFile(uri?: string) {
   if (uri?.startsWith('idb:') && typeof indexedDB !== 'undefined') {
-    const db = await openMediaDb();
+    const db = await Promise.race([
+      openMediaDb(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('storage')), 4000)),
+    ]).catch(() => null);
+    if (!db) return;
     await new Promise<void>((resolve) => {
-      const tx = db.transaction('files', 'readwrite');
-      tx.objectStore('files').delete(uri.slice(4));
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      const timer = setTimeout(resolve, 4000);
+      try {
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').delete(uri.slice(4));
+        const done = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        tx.oncomplete = done;
+        tx.onerror = done;
+        tx.onabort = done;
+      } catch {
+        clearTimeout(timer);
+        resolve();
+      }
     });
     return;
   }

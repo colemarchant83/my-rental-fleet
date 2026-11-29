@@ -436,7 +436,7 @@ export default function AddScreen() {
         </View>
       </Modal>
 
-      <Modal visible={!!confirming} transparent animationType="fade" onRequestClose={() => { if (!deleting) setConfirmId(''); }}>
+      <Modal visible={!!confirming} transparent animationType="fade" onRequestClose={() => setConfirmId('')}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, desktop && styles.modalCardDesktop]}>
             <Text style={styles.modalTitle}>Confirm delete</Text>
@@ -444,7 +444,8 @@ export default function AddScreen() {
             <Pressable style={styles.deleteWide} disabled={deleting} onPress={() => confirming && void removeVehicle(confirming.id)}>
               <Text style={styles.deleteText}>{deleting ? 'Deleting...' : 'Confirm delete'}</Text>
             </Pressable>
-            <Pressable style={styles.cancel} disabled={deleting} onPress={() => setConfirmId('')}>
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+            <Pressable style={styles.cancel} onPress={() => setConfirmId('')}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </View>
