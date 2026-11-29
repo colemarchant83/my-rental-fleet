@@ -7,7 +7,7 @@ import { db } from '../firebase';
 import { ZoomModal } from '../components/zoom-modal';
 import { VideoPreview } from '../components/inspection-form';
 import { useDisplayUri, useCardThumb } from '../media';
-import { SPOTS, clocksDisagree, deleteRental, fetchRentalByLocalId, formatDay, formatStamp, loadCachedVehicles, loadRentals, rentalByLocalId, rentalIsReturned, subscribeFleet, type InspectionSide, type LocalRental } from '../fleet-store';
+import { SPOTS, clocksDisagree, deleteRental, fetchRentalByLocalId, formatDay, formatStamp, loadCachedVehicles, loadRentals, rentalByLocalId, rentalIsReturned, returnFuelIsLower, subscribeFleet, type InspectionSide, type LocalRental } from '../fleet-store';
 import { buildRentalCard, deliverRentalFile } from '../save-card';
 import { cardReadyToShare, publishShareLink } from '../share-link';
 import { theme } from '../theme';
@@ -259,7 +259,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
           <Text style={[styles.sideLabel, styles.sideCol]}>Check out</Text>
           <Text style={[styles.sideLabel, styles.sideCol]}>Check in</Text>
         </View>
-        <Reading outLabel="Fuel out" inLabel="Fuel in" out={rental.checkout.fuel} back={rental.checkin?.fuel} returned={!!rental.checkin} />
+        <Reading outLabel="Fuel out" inLabel="Fuel in" out={rental.checkout.fuel} back={rental.checkin?.fuel} returned={!!rental.checkin} low={returnFuelIsLower(rental.checkout.fuel, rental.checkin?.fuel)} />
         <Reading outLabel="Miles out" inLabel="Miles in" out={rental.checkout.miles} back={rental.checkin?.miles} returned={!!rental.checkin} />
         <Reading outLabel="Hours out" inLabel="Hours in" out={rental.checkout.hours} back={rental.checkin?.hours} returned={!!rental.checkin} />
       </View>
@@ -593,7 +593,7 @@ function NoteLine({ label, note, at }: { label: string; note: string; at?: strin
   return <Text style={styles.noteLine}>{label}: {note}{at ? ` · ${formatStamp(at)}` : ''}</Text>;
 }
 
-function Reading({ outLabel, inLabel, out, back, returned }: { outLabel: string; inLabel: string; out?: string; back?: string; returned: boolean }) {
+function Reading({ outLabel, inLabel, out, back, returned, low }: { outLabel: string; inLabel: string; out?: string; back?: string; returned: boolean; low?: boolean }) {
   const shown = (value?: string) => (value && value.trim()) || '—';
   return (
     <View style={[styles.compare, styles.reading]}>
@@ -603,7 +603,7 @@ function Reading({ outLabel, inLabel, out, back, returned }: { outLabel: string;
       </View>
       <View style={styles.sideCol}>
         <Text style={styles.statLabel}>{inLabel}</Text>
-        <Text style={styles.readingValue}>{returned ? shown(back) : '—'}</Text>
+        <Text style={[styles.readingValue, low && returned && styles.readingLow]}>{returned ? shown(back) : '—'}</Text>
       </View>
     </View>
   );
@@ -679,6 +679,7 @@ const styles = StyleSheet.create({
   readings: { backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.line, padding: 12, marginTop: 14, marginBottom: 12 },
   reading: { marginTop: 8 },
   readingValue: { color: theme.text, fontWeight: '700', fontSize: 16, marginTop: 2 },
+  readingLow: { color: theme.danger },
   statLabel: { color: theme.muted, fontSize: 12 },
   statValue: { color: theme.text, fontWeight: '700', marginTop: 2 },
   section: { fontSize: 20, fontWeight: '800', color: theme.text, marginTop: 20, marginBottom: 8 },

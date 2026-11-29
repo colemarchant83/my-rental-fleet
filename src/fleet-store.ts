@@ -259,6 +259,21 @@ export function isOutStatus(status?: string) {
   return status === 'Out on rent' || status === 'On Rent';
 }
 
+const FUEL_LEVEL: Record<string, number> = {
+  Empty: 0,
+  '1/4 tank': 1,
+  '1/2 tank': 2,
+  '3/4 tank': 3,
+  Full: 4,
+};
+
+export function returnFuelIsLower(out?: string, back?: string) {
+  const left = FUEL_LEVEL[out || ''];
+  const right = FUEL_LEVEL[back || ''];
+  if (left === undefined || right === undefined) return false;
+  return right < left;
+}
+
 function id() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }

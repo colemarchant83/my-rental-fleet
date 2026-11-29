@@ -4,7 +4,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { Video, ResizeMode } from 'expo-av';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
-import { SPOTS, emptySide, formatDay, formatStamp, keepPhoto, keepVideo, type InspectionSide, type SpotId } from '../fleet-store';
+import { SPOTS, emptySide, formatDay, formatStamp, keepPhoto, keepVideo, returnFuelIsLower, type InspectionSide, type SpotId } from '../fleet-store';
 import { ZoomModal } from './zoom-modal';
 import { WalkaroundRecorder, primeWalkaroundCamera } from './walkaround-recorder';
 import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, readStoredBlob, useDisplayUri } from '../media';
@@ -46,6 +46,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
   const sideRef = useRef(side);
   sideRef.current = side;
   const isOut = mode === 'checkout';
+  const lowFuel = !isOut && returnFuelIsLower(checkout?.fuel, side.fuel);
 
   useEffect(() => {
     if (Platform.OS !== 'web') {
@@ -242,17 +243,21 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
         <View style={styles.col}>
           <Text style={styles.label}>Fuel level</Text>
           <Pressable style={styles.input} onPress={() => setFuelOpen((open) => !open)}>
-            <Text style={styles.inputText}>{side.fuel}</Text>
+            <Text style={[styles.inputText, lowFuel && styles.lowFuel]}>{side.fuel}</Text>
           </Pressable>
         </View>
       </View>
       {fuelOpen ? (
         <View style={styles.menu}>
-          {FUEL.map((level) => (
-            <Pressable key={level} style={styles.menuItem} onPress={() => { patch({ fuel: level }); setFuelOpen(false); }}>
-              <Text style={styles.inputText}>{side.fuel === level ? '✓  ' : '    '}{level}</Text>
-            </Pressable>
-          ))}
+          {FUEL.map((level) => {
+            const chosen = side.fuel === level;
+            const lower = !isOut && returnFuelIsLower(checkout?.fuel, level);
+            return (
+              <Pressable key={level} style={styles.menuItem} onPress={() => { patch({ fuel: level }); setFuelOpen(false); }}>
+                <Text style={[styles.inputText, lower && styles.lowFuel]}>{chosen ? '✓  ' : '    '}{level}</Text>
+              </Pressable>
+            );
+          })}
         </View>
       ) : null}
       {dateOpen ? <DateSheet value={side.date} onPick={(date) => { patch({ date }); setDateOpen(false); }} onClose={() => setDateOpen(false)} /> : null}
@@ -897,6 +902,7 @@ const styles = StyleSheet.create({
   help: { color: theme.muted, marginTop: 4, marginBottom: 8, lineHeight: 20 },
   input: { backgroundColor: theme.input, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 14, color: theme.text, fontSize: 16 },
   inputText: { color: theme.text, fontSize: 16 },
+  lowFuel: { color: theme.danger, fontWeight: '800' },
   notes: { minHeight: 90, textAlignVertical: 'top' },
   row: { flexDirection: 'row', gap: 10 },
   col: { flex: 1 },

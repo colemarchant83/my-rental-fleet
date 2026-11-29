@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { SPOTS, clocksDisagree, formatDay, formatStamp, loadCachedVehicles, vehicleIdLine, type InspectionSide, type LocalRental, type PhotoRef } from './fleet-store';
+import { SPOTS, clocksDisagree, formatDay, formatStamp, loadCachedVehicles, returnFuelIsLower, vehicleIdLine, type InspectionSide, type LocalRental, type PhotoRef } from './fleet-store';
 import { readStoredBlob } from './media';
 import { savePhoneFolder, saveWithPhoneFiles, type PhoneSave } from './save-phone';
 
@@ -159,7 +159,7 @@ function clockLines(phone?: string, server?: string, fallback?: string, file?: s
   return `<p class="stamp">Phone ${esc(formatStamp(phone) || '—')}</p><p class="stamp">${esc(serverText)}</p>${file ? `<p class="stamp">File ${esc(file)}</p>` : ''}`;
 }
 
-function sideBlock(title: string, side: InspectionSide | undefined, shown: Map<string, string>, serverFallback?: string, videoName?: string) {
+function sideBlock(title: string, side: InspectionSide | undefined, shown: Map<string, string>, serverFallback?: string, videoName?: string, lowFuel = false) {
   if (!side) return `<section><h2>${esc(title)}</h2><p>Not returned yet</p></section>`;
   const readings = [
     ['Fuel', side.fuel || 'Not recorded'],
@@ -190,7 +190,7 @@ function sideBlock(title: string, side: InspectionSide | undefined, shown: Map<s
     <p>${esc(side.savedAt ? `Recorded on this phone ${formatStamp(side.savedAt)}` : '')}</p>
     <p>${esc(side.serverSavedAt ? `Server time ${formatStamp(side.serverSavedAt)}` : '')}</p>
     ${clocksDisagree(side.savedAt, side.serverSavedAt) ? '<p class="warn">Phone time does not match the server. Inspection may have been done offline.</p>' : ''}
-    <ul>${readings.map(([label, value]) => `<li>${esc(label)}: ${esc(value)}</li>`).join('')}</ul>
+    <ul>${readings.map(([label, value]) => `<li${lowFuel && label === 'Fuel' ? ' class="warn"' : ''}>${esc(label)}: ${esc(value)}</li>`).join('')}</ul>
     ${video?.startsWith('data:') ? `<video controls playsinline src="${video}"></video>` : videoName ? `<p>The walk-around video is the file named ${esc(videoName)}, next to this card.</p>` : ''}
     ${video ? clockLines(side.videoAddedAt, side.videoServerAddedAt, serverFallback, side.videoSha256?.slice(0, 8)) : ''}
     ${side.notes ? `<p>Notes · ${esc(formatStamp(side.notesAt))}<br>${esc(side.notes)}</p>` : ''}
@@ -312,7 +312,7 @@ export async function buildRentalCard(rental: LocalRental, knownMachine?: { nick
   ${missing.length ? `<p class="warn">These files were not on this phone and could not be included: ${esc(missing.join(', '))}</p>` : ''}
   <div class="columns">
     ${sideBlock('Check out', rental.checkout, shown, rental.checkout.serverSavedAt || serverFallback, checkoutVideoName)}
-    ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt || serverFallback, checkinVideoName)}
+    ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt || serverFallback, checkinVideoName, returnFuelIsLower(rental.checkout.fuel, rental.checkin?.fuel))}
   </div>
 </main>
 </body>
@@ -529,7 +529,7 @@ export async function saveRentalOnPhone(rental: LocalRental, knownMachine?: { ni
   <p class="note">This saved card stays in this folder. It is not deleted after one year. The full photos are in the check-out folder and the check-in folder.</p>
   <div class="columns">
     ${sideBlock('Check out', rental.checkout, shown, rental.checkout.serverSavedAt || serverFallback, checkoutVideoName)}
-    ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt || serverFallback, checkinVideoName)}
+    ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt || serverFallback, checkinVideoName, returnFuelIsLower(rental.checkout.fuel, rental.checkin?.fuel))}
   </div>
 </main>
 </body>
