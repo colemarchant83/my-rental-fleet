@@ -113,7 +113,6 @@ export default function InspectionScreen() {
     setError('');
     try {
       const openCard = (localId: string) => {
-        if (Platform.OS === 'web') localStorage.removeItem(draftKey(vehicleId, mode));
         router.replace({ pathname: '/rental-history', params: { localId } });
       };
       if (mode === 'checkout') {

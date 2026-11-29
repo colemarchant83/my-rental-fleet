@@ -1,5 +1,6 @@
 import { createElement, useEffect, useRef, useState } from 'react';
 import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -21,6 +22,18 @@ function cardStamp(rental: LocalRental) {
     return [value.fuel, value.miles, value.hours, value.notes, value.videoUrl || value.videoUri, photos].join('|');
   };
   return [rental.localId, rental.remoteId, rental.status, rental.renterName, rental.sync, side(rental.checkout), side(rental.checkin)].join('~');
+}
+
+function forgetInspectionDraft(vehicleId?: string) {
+  if (!vehicleId) return;
+  for (const mode of ['checkout', 'checkin']) {
+    const key = `fleet-inspection-draft:${vehicleId}:${mode}`;
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+    } else {
+      void AsyncStorage.removeItem(key);
+    }
+  }
 }
 
 export default function RentalHistory({ localId: localIdProp, onBack }: { localId?: string; onBack?: () => void } = {}) {
@@ -70,26 +83,37 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
     }, 500);
     return () => clearTimeout(timer);
   }, [deleting]);
+  const [gaveUp, setGaveUp] = useState(false);
   const builtFile = useRef<File | null>(null);
   const openedVehicle = useRef('');
   const shown = useRef<LocalRental | null>(null);
 
   useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => {
+      if (live) setGaveUp(true);
+    }, 8000);
     const refresh = async () => {
       const show = (next: LocalRental | null) => {
+        if (next) {
+          setGaveUp(false);
+          forgetInspectionDraft(next.vehicleId);
+        }
         setRental((current) => {
-          if (!next) return null;
+          if (!next) return current;
           if (current && cardStamp(current) === cardStamp(next)) return current;
           return next;
         });
       };
       if (localId) {
         const found = await rentalByLocalId(localId);
+        if (!live) return;
         if (found) {
           openedVehicle.current = found.vehicleId;
           shown.current = found;
           show(found);
           const remote = await fetchRentalByLocalId(localId).catch(() => undefined);
+          if (!live) return;
           if (remote) {
             const merged = withRemoteMedia(found, remote);
             shown.current = merged;
@@ -99,38 +123,58 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
         }
         if (shown.current && (shown.current.localId === localId || shown.current.remoteId === localId)) return;
         const remote = await fetchRentalByLocalId(localId).catch(() => undefined);
-        const stored = remote || await getDoc(doc(db, 'rentals', localId)).then((snap) => (snap.exists() ? fromRemote(localId, snap.data() as Record<string, unknown>) : undefined)).catch(() => undefined);
+        const stored = remote || await Promise.race([
+          getDoc(doc(db, 'rentals', localId)).then((snap) => (snap.exists() ? fromRemote(localId, snap.data() as Record<string, unknown>) : undefined)).catch(() => undefined),
+          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 12000)),
+        ]);
+        if (!live) return;
         if (stored) {
           openedVehicle.current = stored.vehicleId;
           shown.current = stored;
           show(stored);
           return;
         }
+        setGaveUp(true);
         if (openedVehicle.current) {
           if (onBack) onBack();
           else router.replace({ pathname: '/vehicle', params: { id: openedVehicle.current } });
-        } else show(null);
+        }
         return;
       }
-      if (!remoteId) return;
+      if (!remoteId) {
+        setGaveUp(true);
+        return;
+      }
       const local = (await loadRentals()).find((item) => item.remoteId === remoteId);
+      if (!live) return;
       if (local) {
         show(local);
         return;
       }
-      const snap = await getDoc(doc(db, 'rentals', remoteId));
-      if (!snap.exists()) return;
+      const snap = await Promise.race([
+        getDoc(doc(db, 'rentals', remoteId)).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
+      ]);
+      if (!live || !snap?.exists()) {
+        setGaveUp(true);
+        return;
+      }
       show(fromRemote(remoteId, snap.data() as Record<string, unknown>));
     };
     void refresh();
-    return subscribeFleet(() => void refresh());
+    const unsub = subscribeFleet(() => void refresh());
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      unsub();
+    };
   }, [localId, remoteId, router]);
 
   if (!rental) {
     return (
       <View style={styles.loading}>
-        <Text style={styles.loadingTitle}>Loading rental files...</Text>
-        <Text style={styles.muted}>This rental is opening.</Text>
+        <Text style={styles.loadingTitle}>{gaveUp ? 'This rental did not open.' : 'Loading rental files...'}</Text>
+        <Text style={styles.muted}>{gaveUp ? 'Go back and open the machine. If the save finished, the inspection is on that machine.' : 'This rental is opening.'}</Text>
       </View>
     );
   }
