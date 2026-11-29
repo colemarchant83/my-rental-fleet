@@ -20,7 +20,6 @@ export default function VehicleListScreen() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [rentals, setRentals] = useState<LocalRental[]>([]);
   const [rentalsReady, setRentalsReady] = useState(false);
-  const [cardsChecked, setCardsChecked] = useState(false);
   const [covers, setCovers] = useState<CoverPhoto[]>([]);
   const [error, setError] = useState('');
   const [returnNote, setReturnNote] = useState('');
@@ -146,7 +145,6 @@ export default function VehicleListScreen() {
             new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
           ]);
           if (!remote) return;
-          setCardsChecked(true);
           let merged = await reconcilePhoneRentals(remote);
           const openVehicleIds = [...new Set(merged.filter((rental) => !rentalIsReturned(rental)).map((rental) => rental.vehicleId))];
           for (const vehicleId of openVehicleIds) {
@@ -158,7 +156,7 @@ export default function VehicleListScreen() {
             const local = (await loadRentals()).filter((rental) => rental.vehicleId === vehicleId);
             merged = [...merged.filter((rental) => rental.vehicleId !== vehicleId), ...mergeRentalLists(local, history)];
           }
-          setRentals(merged);
+          setRentals(mergeRentalLists(merged, await savedOpenRentals()));
         } catch {
           // Keep the rentals already on this phone when the server cannot be reached.
         } finally {
@@ -230,7 +228,7 @@ export default function VehicleListScreen() {
       ) : null}
       {vehicles.map((vehicle) => {
         const open = activeOpenRental(rentals, vehicle.id);
-        const out = !rentalsReady ? false : cardsChecked ? !!open : machineShowsOut(vehicle, rentals, vehicle.id);
+        const out = !rentalsReady ? false : machineShowsOut(vehicle, rentals, vehicle.id);
         const shop = !out && (vehicle.status === 'In the shop' || vehicle.status === 'In Shop');
         const renter = open?.renterName;
         const cover = covers.find((item) => item.vehicleId === vehicle.id);

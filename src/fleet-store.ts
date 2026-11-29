@@ -463,9 +463,8 @@ export function activeOpenRental<T extends { vehicleId?: string; status?: string
 
 /** A rental saved on this phone, but not yet on the server, keeps the machine out. A returned card wins over an old out-on-rent flag. */
 export function machineShowsOut(vehicle: { status?: string; renterName?: string } | null | undefined, rentals: { vehicleId?: string; status?: string; sync?: string; checkin?: unknown; createdAt?: number }[], vehicleId: string) {
-  const mine = rentals.filter((rental) => rental.vehicleId === vehicleId);
+  if (pendingLocalReturn(rentals, vehicleId)) return false;
   if (activeOpenRental(rentals, vehicleId)) return true;
-  if (mine.some((rental) => rentalIsReturned(rental))) return false;
   return isOutStatus(vehicle?.status) || !!vehicle?.renterName;
 }
 
@@ -1068,6 +1067,7 @@ export async function forgetRentalsRemovedElsewhere(vehicleId: string, remote: L
   const local = await loadRentals();
   const next = local.filter((rental) => {
     if (rental.vehicleId !== vehicleId) return true;
+    if (!rentalIsReturned(rental)) return true;
     if (!rental.remoteId && rental.sync !== 'synced') return true;
     if (Date.now() - (rental.createdAt || 0) < 10 * 60 * 1000) return true;
     if (remoteIds.has(rental.localId) || (!!rental.remoteId && remoteIds.has(rental.remoteId))) return true;
@@ -1326,29 +1326,14 @@ export function watchRemoteRentals() {
 export async function reconcilePhoneRentals(remoteOpen: LocalRental[]) {
   if (syncing) return loadRentals();
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  const keys = new Set<string>();
-  for (const rental of remoteOpen) {
-    keys.add(rental.localId);
-    if (rental.remoteId) keys.add(rental.remoteId);
-  }
   const local = await loadRentals();
-  const kept = offline
-    ? local
-    : local.filter((rental) => {
-        if (rentalIsReturned(rental)) return true;
-        if (!rental.remoteId && rental.sync !== 'synced') return true;
-        if (Date.now() - (rental.createdAt || 0) < 10 * 60 * 1000) return true;
-        return keys.has(rental.localId) || (!!rental.remoteId && keys.has(rental.remoteId));
-      });
-  const stored = await storeRentalsIfChanged(local, mergeRentalLists(kept, remoteOpen));
+  const stored = await storeRentalsIfChanged(local, mergeRentalLists(local, remoteOpen));
   if (!offline) {
-    const stillOut = new Set(remoteOpen.map((rental) => rental.vehicleId));
     const cards = await loadOpenCards();
     let changed = false;
     for (const vehicleId of Object.keys(cards)) {
       const card = cards[vehicleId];
-      if (stillOut.has(vehicleId)) continue;
-      if (card && Date.now() - (card.createdAt || 0) < 10 * 60 * 1000) continue;
+      if (card && !rentalIsReturned(card)) continue;
       delete cards[vehicleId];
       changed = true;
     }
