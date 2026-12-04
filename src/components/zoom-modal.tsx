@@ -3,7 +3,6 @@ import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View
 import { Image } from 'expo-image';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useDisplayUri } from '../media';
 import { theme } from '../theme';
 
 function clampPan(x: number, y: number, scale: number, width: number, height: number) {
@@ -20,8 +19,8 @@ export function ZoomModal({ uri, onClose }: { uri: string | null; onClose: () =>
   const [zoomed, setZoomed] = useState(false);
   const { width, height } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 900;
-  const display = useDisplayUri(uri && !uri.startsWith('http') ? uri : undefined, uri?.startsWith('http') ? uri : undefined);
-  const shown = !uri ? '' : Platform.OS === 'web' ? uri : display.uri || (!uri.startsWith('http') ? uri : '');
+  const display = uri ?? '';
+  const shown = display;
   useEffect(() => {
     setZoomed(false);
   }, [uri]);

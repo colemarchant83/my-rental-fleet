@@ -352,9 +352,10 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string, paced = fal
   }, [localUri, remoteUrl, stored, direct, paced]);
 
   const waitingOnPhone = !!stored?.startsWith('idb:') && !shown;
+  const waitingLocal = Platform.OS !== 'web' && !!stored && !stored.startsWith('idb:') && !shown && !remoteFailed;
   const waitingDownload = Platform.OS !== 'web' && !!direct?.startsWith('http') && !stored && !shown && !remoteFailed;
   return {
-    uri: shown || (waitingOnPhone || waitingDownload || remoteFailed ? '' : direct ?? ''),
+    uri: shown || (waitingOnPhone || waitingLocal || waitingDownload || remoteFailed ? '' : direct ?? ''),
     attempt,
     failRemote: () => {
       if (shown && direct?.startsWith('http') && shown !== direct) {

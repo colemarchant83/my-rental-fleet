@@ -970,8 +970,10 @@ function MediaImage({ uri, remoteUrl, style, onOpen, enlarge = true }: { uri: st
     <Pressable
       style={frame}
       onPress={() => {
+        const localFile = display.uri && !display.uri.startsWith('http') ? display.uri : local && !local.startsWith('idb:') ? local : '';
+        const open = localFile || shown;
         if (!uri.startsWith('idb:')) {
-          onOpen(shown);
+          onOpen(open);
           return;
         }
         void readStoredBlob(uri)
