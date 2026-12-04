@@ -1,7 +1,7 @@
 import { createElement, useEffect, useRef, useState } from 'react';
 import { Image, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ImageStyle } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
-import { Video, ResizeMode } from 'expo-av';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import { SPOTS, emptySide, formatDay, formatStamp, keepPhoto, keepVideo, returnFuelIsLower, type InspectionSide, type SpotId } from '../fleet-store';
@@ -766,7 +766,14 @@ export function VideoPreview({ uri, boxed }: { uri?: string; boxed?: boolean }) 
       </View>
     );
   }
-  return <Video source={{ uri: src }} style={styles.videoFrame} useNativeControls resizeMode={ResizeMode.COVER} />;
+  return <NativeVideo uri={src} />;
+}
+
+function NativeVideo({ uri }: { uri: string }) {
+  const player = useVideoPlayer(uri, (player) => {
+    player.loop = false;
+  });
+  return <VideoView player={player} style={styles.videoFrame} nativeControls contentFit="cover" />;
 }
 
 function spotPhoto(photo?: { localUri?: string; remoteUrl?: string }) {
