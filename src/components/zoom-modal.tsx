@@ -1,13 +1,19 @@
 import { createElement, useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image } from 'expo-image';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useDisplayUri } from '../media';
 import { theme } from '../theme';
+
+const ZoomImage = Animated.createAnimatedComponent(Image);
 
 export function ZoomModal({ uri, onClose }: { uri: string | null; onClose: () => void }) {
   const [zoomed, setZoomed] = useState(false);
   const { width, height } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 900;
+  const display = useDisplayUri(uri && !uri.startsWith('http') ? uri : undefined, uri?.startsWith('http') ? uri : undefined);
+  const shown = !uri ? '' : Platform.OS === 'web' ? uri : display.uri || (!uri.startsWith('http') ? uri : '');
   useEffect(() => {
     setZoomed(false);
   }, [uri]);
@@ -17,9 +23,11 @@ export function ZoomModal({ uri, onClose }: { uri: string | null; onClose: () =>
     <Modal visible animationType="fade" onRequestClose={onClose} transparent>
       <GestureHandlerRootView style={styles.backdrop}>
         {Platform.OS === 'web' ? (
-          <WebZoom uri={uri} zoomed={zoomed} desktop={desktop} onToggle={() => setZoomed((value) => !value)} />
+          <WebZoom uri={shown} zoomed={zoomed} desktop={desktop} onToggle={() => setZoomed((value) => !value)} />
+        ) : shown ? (
+          <PhoneZoom uri={shown} width={width} height={Math.max(280, height - 160)} />
         ) : (
-          <PhoneZoom uri={uri} width={width} height={Math.max(280, height - 160)} />
+          <Text style={styles.hint}>Loading photo</Text>
         )}
         <Text style={styles.hint}>{desktop ? (zoomed ? 'Click the photo to shrink it' : 'Click the photo to zoom') : Platform.OS === 'web' ? 'Double-tap the photo to zoom' : 'Pinch or double-tap to zoom'}</Text>
         <Pressable style={styles.close} onPress={onClose}>
@@ -83,7 +91,7 @@ function PhoneZoom({ uri, width, height }: { uri: string; width: number; height:
   }));
   return (
     <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, doubleTap)}>
-      <Animated.Image source={{ uri }} resizeMode="contain" style={[{ width, height }, imageStyle]} />
+      <ZoomImage source={uri} contentFit="contain" style={[{ width, height }, imageStyle]} />
     </GestureDetector>
   );
 }

@@ -545,7 +545,7 @@ function HistoryPhoto({ photo, style, onOpen, empty, compact, boxed }: { photo: 
   }
   return (
     <View style={compact ? styles.extraWrap : styles.frame}>
-      <Pressable onPress={() => full && onOpen(full)}>
+      <Pressable onPress={() => (Platform.OS === 'web' ? full : shown) && onOpen(Platform.OS === 'web' ? full : shown)}>
         {Platform.OS === 'web'
           ? createElement('img', {
               src: shown,
