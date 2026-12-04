@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from './firebase';
 
@@ -8,6 +9,13 @@ const SKIP =
 
 const recent = new Map<string, number>();
 let mailedAt = 0;
+
+function platformLabel() {
+  if (Platform.OS === 'ios') return 'iPhone';
+  if (Platform.OS === 'android') return 'Android';
+  if (Platform.OS === 'web') return 'Website';
+  return Platform.OS;
+}
 
 export function isOperator(email?: string | null) {
   return OPERATORS.has((email || auth.currentUser?.email || '').trim().toLowerCase());
@@ -45,6 +53,7 @@ export async function sendTestProblem() {
     message: text,
     where: 'test',
     page,
+    platform: platformLabel(),
     createdAt: serverTimestamp(),
   });
   await sendNotice('Test notice. Open My Rental Fleet, tap the name at the top, then Problem reports.');
@@ -65,6 +74,7 @@ export async function reportProblem(message: string, where = 'app') {
     message: text,
     where: where.slice(0, 40),
     page,
+    platform: platformLabel(),
     createdAt: serverTimestamp(),
   }).catch(() => undefined);
   void pingOwner();

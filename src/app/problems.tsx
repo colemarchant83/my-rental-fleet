@@ -11,6 +11,7 @@ type Problem = {
   email: string;
   message: string;
   page: string;
+  platform: string;
   when: string;
 };
 
@@ -37,6 +38,7 @@ export default function ProblemsScreen() {
         email: String(item.get('email') || 'Unknown account'),
         message: String(item.get('message') || 'Problem'),
         page: String(item.get('page') || ''),
+        platform: String(item.get('platform') || ''),
         when: whenLabel(item.get('createdAt')),
       }))
     );
@@ -82,7 +84,7 @@ export default function ProblemsScreen() {
       {rows.map((row) => (
         <View key={row.id} style={{ backgroundColor: theme.card, borderRadius: 14, padding: 14, marginTop: 12, borderWidth: 1, borderColor: theme.line }}>
           <Text style={{ color: theme.text, fontWeight: '800' }}>{row.email}</Text>
-          <Text style={{ color: theme.muted, marginTop: 2 }}>{[row.when, row.page].filter(Boolean).join(' · ')}</Text>
+          <Text style={{ color: theme.muted, marginTop: 2 }}>{[row.when, row.platform, row.page].filter(Boolean).join(' · ')}</Text>
           <Text style={{ color: theme.text, marginTop: 8, lineHeight: 20 }}>{row.message}</Text>
         </View>
       ))}
