@@ -6,7 +6,15 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { useDisplayUri } from '../media';
 import { theme } from '../theme';
 
-const ZoomImage = Animated.createAnimatedComponent(Image);
+function clampPan(x: number, y: number, scale: number, width: number, height: number) {
+  'worklet';
+  const maxX = Math.max(0, (width * (scale - 1)) / 2);
+  const maxY = Math.max(0, (height * (scale - 1)) / 2);
+  return {
+    x: Math.min(maxX, Math.max(-maxX, x)),
+    y: Math.min(maxY, Math.max(-maxY, y)),
+  };
+}
 
 export function ZoomModal({ uri, onClose }: { uri: string | null; onClose: () => void }) {
   const [zoomed, setZoomed] = useState(false);
@@ -45,27 +53,51 @@ function PhoneZoom({ uri, width, height }: { uri: string; width: number; height:
   const panY = useSharedValue(0);
   const savedX = useSharedValue(0);
   const savedY = useSharedValue(0);
+  const reset = () => {
+    'worklet';
+    scale.value = withTiming(1, { duration: 160 });
+    savedScale.value = 1;
+    panX.value = withTiming(0, { duration: 160 });
+    panY.value = withTiming(0, { duration: 160 });
+    savedX.value = 0;
+    savedY.value = 0;
+  };
   const pinch = Gesture.Pinch()
+    .onBegin(() => {
+      savedScale.value = scale.value;
+      savedX.value = panX.value;
+      savedY.value = panY.value;
+    })
     .onUpdate((event) => {
-      scale.value = Math.min(4, Math.max(1, savedScale.value * event.scale));
+      const next = Math.min(4, Math.max(1, savedScale.value * event.scale));
+      const change = next / savedScale.value;
+      const focusX = event.focalX - width / 2;
+      const focusY = event.focalY - height / 2;
+      const moved = clampPan(focusX - change * (focusX - savedX.value), focusY - change * (focusY - savedY.value), next, width, height);
+      panX.value = moved.x;
+      panY.value = moved.y;
+      scale.value = next;
     })
     .onEnd(() => {
       if (scale.value <= 1.02) {
-        scale.value = withTiming(1);
-        savedScale.value = 1;
-        panX.value = withTiming(0);
-        panY.value = withTiming(0);
-        savedX.value = 0;
-        savedY.value = 0;
-      } else {
-        savedScale.value = scale.value;
+        reset();
+        return;
       }
+      savedScale.value = scale.value;
+      const moved = clampPan(panX.value, panY.value, scale.value, width, height);
+      panX.value = moved.x;
+      panY.value = moved.y;
+      savedX.value = moved.x;
+      savedY.value = moved.y;
     });
   const pan = Gesture.Pan()
+    .maxPointers(1)
+    .minDistance(1)
     .onUpdate((event) => {
       if (scale.value <= 1) return;
-      panX.value = savedX.value + event.translationX;
-      panY.value = savedY.value + event.translationY;
+      const moved = clampPan(savedX.value + event.translationX, savedY.value + event.translationY, scale.value, width, height);
+      panX.value = moved.x;
+      panY.value = moved.y;
     })
     .onEnd(() => {
       savedX.value = panX.value;
@@ -73,25 +105,23 @@ function PhoneZoom({ uri, width, height }: { uri: string; width: number; height:
     });
   const doubleTap = Gesture.Tap()
     .numberOfTaps(2)
+    .maxDelay(220)
     .onEnd(() => {
       if (scale.value > 1.05) {
-        scale.value = withTiming(1);
-        savedScale.value = 1;
-        panX.value = withTiming(0);
-        panY.value = withTiming(0);
-        savedX.value = 0;
-        savedY.value = 0;
-      } else {
-        scale.value = withTiming(2.5);
-        savedScale.value = 2.5;
+        reset();
+        return;
       }
+      scale.value = withTiming(2.5, { duration: 160 });
+      savedScale.value = 2.5;
     });
   const imageStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: panX.value }, { translateY: panY.value }, { scale: scale.value }],
   }));
   return (
     <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, doubleTap)}>
-      <ZoomImage source={uri} contentFit="contain" style={[{ width, height }, imageStyle]} />
+      <Animated.View collapsable={false} style={[{ width, height }, imageStyle]}>
+        <Image source={uri} contentFit="contain" cachePolicy="memory-disk" style={{ width, height }} />
+      </Animated.View>
     </GestureDetector>
   );
 }
