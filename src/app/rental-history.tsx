@@ -555,7 +555,7 @@ function HistoryPhoto({ photo, style, onOpen, empty, compact, boxed }: { photo: 
   const host = useRef<View>(null);
   const [near, setNear] = useState(Platform.OS === 'web');
   useEffect(() => {
-    if (Platform.OS === 'web' || !pace) return;
+    if (Platform.OS === 'web' || !pace || near) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
       const node = host.current;
@@ -570,10 +570,9 @@ function HistoryPhoto({ photo, style, onOpen, empty, compact, boxed }: { photo: 
           if (!onScreen) {
             if (timer) clearTimeout(timer);
             timer = undefined;
-            setNear((was) => (was ? false : was));
             return;
           }
-          if (timer || near) return;
+          if (timer) return;
           timer = setTimeout(() => {
             timer = undefined;
             setNear(true);
