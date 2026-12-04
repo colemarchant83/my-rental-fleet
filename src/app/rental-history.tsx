@@ -1,4 +1,4 @@
-import { createElement, useEffect, useRef, useState } from 'react';
+import { createElement, createContext, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
@@ -11,6 +11,14 @@ import { buildRentalCard, deliverRentalFile } from '../save-card';
 import { cardReadyToShare, publishShareLink } from '../share-link';
 import { theme } from '../theme';
 
+type CardPace = {
+  contentRef: RefObject<View | null>;
+  scrollY: { current: number };
+  viewH: { current: number };
+  subscribe: (fn: () => void) => () => void;
+};
+
+const CardPaceContext = createContext<CardPace | null>(null);
 type RemotePhoto = string | { url?: string; addedAt?: string; serverAddedAt?: string; sha256?: string };
 type RemoteSpot = { status?: string; note?: string; notedAt?: string; photos?: RemotePhoto[] };
 
@@ -74,6 +82,22 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
   const builtFile = useRef<File | null>(null);
   const openedVehicle = useRef('');
   const shown = useRef<LocalRental | null>(null);
+  const contentRef = useRef<View>(null);
+  const scrollY = useRef(0);
+  const viewH = useRef(800);
+  const scrollListeners = useRef(new Set<() => void>());
+  const pace = useMemo<CardPace>(() => ({
+    contentRef,
+    scrollY,
+    viewH,
+    subscribe: (fn) => {
+      scrollListeners.current.add(fn);
+      return () => {
+        scrollListeners.current.delete(fn);
+      };
+    },
+  }), []);
+  const tellScroll = () => scrollListeners.current.forEach((fn) => fn());
 
   useEffect(() => {
     let live = true;
@@ -164,7 +188,22 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} removeClippedSubviews={false}>
+    <CardPaceContext.Provider value={pace}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      scrollEventThrottle={100}
+      onLayout={(event) => {
+        viewH.current = event.nativeEvent.layout.height;
+        tellScroll();
+      }}
+      onScroll={(event) => {
+        scrollY.current = event.nativeEvent.contentOffset.y;
+        tellScroll();
+      }}
+      removeClippedSubviews={false}
+    >
+      <View ref={contentRef} collapsable={false}>
       {onBack ? (
         <Pressable onPress={onBack} hitSlop={10}>
           <Text style={styles.back}>‹ Back</Text>
@@ -439,7 +478,9 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
         </View>
       </Modal>
       <ZoomModal uri={zoom} onClose={() => setZoom(null)} />
+      </View>
     </ScrollView>
+    </CardPaceContext.Provider>
   );
 }
 
@@ -510,25 +551,64 @@ function labelStatus(status: string) {
 }
 
 function HistoryPhoto({ photo, style, onOpen, empty, compact, boxed }: { photo: StampedPhoto; style: object; onOpen: (uri: string) => void; empty: string; compact?: boolean; boxed?: boolean }) {
-  const display = useDisplayUri(photo.localUri, photo.remoteUrl);
+  const pace = useContext(CardPaceContext);
+  const host = useRef<View>(null);
+  const [near, setNear] = useState(Platform.OS === 'web');
+  useEffect(() => {
+    if (Platform.OS === 'web' || !pace) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const node = host.current;
+      const content = pace.contentRef.current;
+      if (!node || !content) return;
+      node.measureLayout(
+        content,
+        (_x, y, _w, h) => {
+          const top = pace.scrollY.current;
+          const view = pace.viewH.current || 800;
+          const onScreen = y + h >= top - 160 && y <= top + view + 220;
+          if (!onScreen) {
+            if (timer) clearTimeout(timer);
+            timer = undefined;
+            setNear((was) => (was ? false : was));
+            return;
+          }
+          if (timer || near) return;
+          timer = setTimeout(() => {
+            timer = undefined;
+            setNear(true);
+          }, 160);
+        },
+        () => undefined,
+      );
+    };
+    check();
+    const stop = pace.subscribe(check);
+    return () => {
+      if (timer) clearTimeout(timer);
+      stop();
+    };
+  }, [pace, near]);
+  const display = useDisplayUri(near ? photo.localUri : undefined, near ? photo.remoteUrl : undefined, near && Platform.OS !== 'web');
   const localThumb = display.uri.startsWith('blob:') || display.uri.startsWith('data:') ? display.uri : '';
   const remote = photo.remoteUrl?.startsWith('http') ? photo.remoteUrl : '';
-  const thumb = useCardThumb(localThumb ? '' : remote);
+  const thumb = useCardThumb(Platform.OS === 'web' && !localThumb ? remote : '');
   const shown = Platform.OS === 'web' ? localThumb || thumb.url : display.uri;
   const full = remote || display.uri || shown;
+  const frame = compact ? styles.extraWrap : styles.frame;
   if (!shown) {
     if (!photo.localUri && !remote) {
       if (!empty) return null;
       return <View style={styles.frame}><Text style={styles.empty}>{empty}</Text></View>;
     }
     return (
-      <View style={compact ? styles.extraWrap : styles.frame}>
-        {compact ? null : <Text style={styles.empty}>{thumb.failed ? 'Photo didn’t load' : 'Loading photo'}</Text>}
+      <View ref={host} collapsable={false} style={frame}>
+        {compact || !near ? null : <Text style={styles.empty}>{thumb.failed ? 'Photo didn’t load' : 'Loading photo'}</Text>}
       </View>
     );
   }
   return (
-    <View style={compact ? styles.extraWrap : styles.frame}>
+    <View ref={host} collapsable={false} style={frame}>
       <Pressable onPress={() => (Platform.OS === 'web' ? full : shown) && onOpen(Platform.OS === 'web' ? full : shown)}>
         {Platform.OS === 'web'
           ? createElement('img', {

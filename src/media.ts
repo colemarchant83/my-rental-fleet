@@ -298,7 +298,7 @@ async function localCopyOfRemote(url: string) {
   return (await readableImage(dest)) ? dest : '';
 }
 
-export function useDisplayUri(localUri?: string, remoteUrl?: string) {
+export function useDisplayUri(localUri?: string, remoteUrl?: string, paced = false) {
   const stored = [localUri, remoteUrl].find((uri) => isStoredFile(uri));
   const direct = [localUri, remoteUrl].find((uri) => !!uri && (uri.startsWith('http') || uri.startsWith('blob:') || uri.startsWith('data:')));
   const [shown, setShown] = useState('');
@@ -323,19 +323,13 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string) {
     }
     if (stored && Platform.OS !== 'web') {
       setShown('');
-      void readableImage(stored).then((ok) => {
-        if (!live) return;
-        if (ok) {
-          setShown(stored);
-          return;
-        }
-        if (direct?.startsWith('http')) {
-          void localCopyOfRemote(direct).then((path) => {
-            if (live) setShown(path);
-          });
-          return;
-        }
-        setShown('');
+      const prepare = () => readableImage(stored).then((ok) => {
+        if (ok) return stored;
+        if (direct?.startsWith('http')) return localCopyOfRemote(direct);
+        return '';
+      });
+      void (paced ? scheduleThumb(prepare) : prepare()).then((path) => {
+        if (live) setShown(path || '');
       });
       return () => {
         live = false;
@@ -343,7 +337,8 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string) {
     }
     if (Platform.OS !== 'web' && direct?.startsWith('http')) {
       setShown('');
-      void localCopyOfRemote(direct).then((path) => {
+      const prepare = () => localCopyOfRemote(direct);
+      void (paced ? scheduleThumb(prepare) : prepare()).then((path) => {
         if (live) setShown(path);
       });
       return () => {
@@ -354,7 +349,7 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string) {
     return () => {
       live = false;
     };
-  }, [localUri, remoteUrl, stored, direct]);
+  }, [localUri, remoteUrl, stored, direct, paced]);
 
   const waitingOnPhone = !!stored?.startsWith('idb:') && !shown;
   const waitingDownload = Platform.OS !== 'web' && !!direct?.startsWith('http') && !stored && !shown && !remoteFailed;
