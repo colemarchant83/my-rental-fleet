@@ -23,6 +23,17 @@ export function isStoredFile(uri?: string) {
   return !!uri && (uri.includes('fleet-media/') || uri.startsWith('idb:'));
 }
 
+/** A TestFlight update can move the app folder. The photo stays; only the old path breaks. */
+export function resolveStoredUri(uri?: string) {
+  if (!uri || uri.startsWith('idb:') || uri.startsWith('http') || uri.startsWith('blob:') || uri.startsWith('data:')) return uri || '';
+  const marker = 'fleet-media/';
+  const index = uri.indexOf(marker);
+  if (index === -1) return uri;
+  const root = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
+  if (!root) return uri;
+  return `${root}${uri.slice(index)}`;
+}
+
 function openMediaDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('fleet-media', 1);
@@ -299,8 +310,9 @@ async function localCopyOfRemote(url: string) {
 }
 
 export function useDisplayUri(localUri?: string, remoteUrl?: string, paced = false) {
-  const stored = [localUri, remoteUrl].find((uri) => isStoredFile(uri));
-  const direct = [localUri, remoteUrl].find((uri) => !!uri && (uri.startsWith('http') || uri.startsWith('blob:') || uri.startsWith('data:')));
+  const localFile = resolveStoredUri(localUri);
+  const stored = [localFile, remoteUrl].find((uri) => isStoredFile(uri));
+  const direct = [localFile, remoteUrl].find((uri) => !!uri && (uri.startsWith('http') || uri.startsWith('blob:') || uri.startsWith('data:')));
   const [shown, setShown] = useState('');
   const [remoteFailed, setRemoteFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -322,14 +334,15 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string, paced = fal
       };
     }
     if (stored && Platform.OS !== 'web') {
-      setShown('');
-      const prepare = () => readableImage(stored).then((ok) => {
-        if (ok) return stored;
+      const path = resolveStoredUri(stored);
+      setShown(path);
+      const prepare = () => readableImage(path).then((ok) => {
+        if (ok) return path;
         if (direct?.startsWith('http')) return localCopyOfRemote(direct);
-        return '';
+        return path;
       });
-      void (paced ? scheduleThumb(prepare) : prepare()).then((path) => {
-        if (live) setShown(path || '');
+      void (paced ? scheduleThumb(prepare) : prepare()).then((next) => {
+        if (live) setShown(next || path);
       });
       return () => {
         live = false;
@@ -358,13 +371,7 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string, paced = fal
     uri: shown || (waitingOnPhone || waitingLocal || waitingDownload || remoteFailed ? '' : direct ?? ''),
     attempt,
     failRemote: () => {
-      if (shown && direct?.startsWith('http') && shown !== direct) {
-        const bad = shown;
-        setShown('');
-        void FileSystem.deleteAsync(bad, { idempotent: true }).catch(() => undefined);
-        void localCopyOfRemote(direct).then((path) => setShown(path));
-        return;
-      }
+      if (shown && !shown.startsWith('http')) return;
       if (attempt < 1 && direct?.startsWith('http')) {
         setAttempt(1);
         return;

@@ -9,7 +9,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { SPOTS, emptySide, formatDay, formatStamp, keepPhoto, keepVideo, returnFuelIsLower, type InspectionSide, type SpotId } from '../fleet-store';
 import { ZoomModal } from './zoom-modal';
 import { WalkaroundRecorder, primeWalkaroundCamera } from './walkaround-recorder';
-import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, readStoredBlob, useDisplayUri } from '../media';
+import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, readStoredBlob, resolveStoredUri, useDisplayUri } from '../media';
 import { flattenIfFragmented, looksFragmented, remoteLooksFragmented } from '../fix-video';
 import { beginUpload } from '../r2';
 import { theme } from '../theme';
@@ -336,7 +336,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
                   <Text style={styles.compareLabel}>Return</Text>
                   {record.photos[0] ? (
                     <RemovablePhoto
-                      uri={record.photos[0].localUri || record.photos[0].remoteUrl || ''}
+                      uri={resolveStoredUri(record.photos[0].localUri) || record.photos[0].remoteUrl || ''}
                       style={styles.compareShot}
                       wide
                       onOpen={setZoom}
@@ -776,6 +776,7 @@ function WebVideo({ src, large, boxed, onLarge, onStuck, onClose }: { src: strin
 }
 
 export function VideoPreview({ uri, boxed }: { uri?: string; boxed?: boolean }) {
+  const file = resolveStoredUri(uri);
   const [play, setPlay] = useState(false);
   const [src, setSrc] = useState('');
   const [opening, setOpening] = useState(false);
@@ -787,11 +788,11 @@ export function VideoPreview({ uri, boxed }: { uri?: string; boxed?: boolean }) 
     let live = true;
     let objectUrl = '';
     const load = async () => {
-      if (!uri) {
+      if (!file) {
         setSrc('');
         return;
       }
-      const cached = openedVideos.get(uri);
+      const cached = openedVideos.get(file);
       if (cached) {
         setSrc(cached);
         return;
@@ -800,9 +801,9 @@ export function VideoPreview({ uri, boxed }: { uri?: string; boxed?: boolean }) 
         setOpening(true);
         setFailed(false);
         try {
-          const local = await phonePlayableVideo(uri);
+          const local = await phonePlayableVideo(file);
           if (!live) return;
-          openedVideos.set(uri, local);
+          openedVideos.set(file, local);
           setSrc(local);
         } catch {
           if (live) setFailed(true);
@@ -924,8 +925,9 @@ function NativeVideo({ uri }: { uri: string }) {
 
 function spotPhoto(photo?: { localUri?: string; remoteUrl?: string }) {
   if (!photo) return '';
-  if (photo.localUri && isStoredFile(photo.localUri)) return photo.localUri;
-  return photo.remoteUrl || photo.localUri || '';
+  const local = resolveStoredUri(photo.localUri);
+  if (local && !local.startsWith('http')) return local;
+  return photo.remoteUrl || local || '';
 }
 
 function ThumbRow({ photos, onOpen, onRemove }: { photos: { id: string; localUri?: string; remoteUrl?: string }[]; onOpen: (uri: string) => void; onRemove?: (photoId: string) => void }) {
@@ -934,7 +936,7 @@ function ThumbRow({ photos, onOpen, onRemove }: { photos: { id: string; localUri
     <View style={styles.thumbRow}>
       {photos.map((photo) => (
         <View key={photo.id} style={styles.thumbSlot}>
-          <MediaImage uri={photo.localUri || photo.remoteUrl || ''} remoteUrl={photo.remoteUrl} style={styles.thumbFill} onOpen={onOpen} enlarge={false} />
+          <MediaImage uri={resolveStoredUri(photo.localUri) || photo.remoteUrl || ''} remoteUrl={photo.remoteUrl} style={styles.thumbFill} onOpen={onOpen} enlarge={false} />
           {onRemove ? (
             <Pressable style={styles.photoX} onPress={() => onRemove(photo.id)} hitSlop={8}>
               <Text style={styles.photoXText}>×</Text>
@@ -964,7 +966,7 @@ function MediaImage({ uri, remoteUrl, style, onOpen, enlarge = true }: { uri: st
   const shown = display.uri || (Platform.OS === 'web' ? uri : local && !local.startsWith('idb:') ? local : '');
   const frame = [style, { overflow: 'hidden' as const, position: 'relative' as const }];
   if (!shown) return <View style={style} />;
-  const image = <PhotoImage source={shown} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy={Platform.OS === 'web' ? 'disk' : 'none'} onError={display.failRemote} />;
+  const image = <PhotoImage source={shown} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy={shown.startsWith('http') ? 'memory-disk' : 'disk'} onError={display.failRemote} />;
   if (!onOpen) return <View style={frame}>{image}</View>;
   return (
     <Pressable
