@@ -139,13 +139,17 @@ function NativeMark({ clock, stage }: { clock: SharedValue<number>; stage: numbe
 }
 
 function NativeTitle({ clock, stage }: { clock: SharedValue<number>; stage: number }) {
+  const fontSize = Math.min(40, stage * 0.094);
+  const lineHeight = fontSize * 1.05;
+  const checkTop = stage * 0.29 - (stage * 0.15) / 2;
+  const top = checkTop - lineHeight - stage * 0.08;
   const style = useAnimatedStyle(() => {
     const t = clock.value;
     const rise = t > 2.68 ? smooth(Math.min(1, (t - 2.68) / 0.4)) : 0;
     return {
       position: 'absolute',
       left: stage * 0.03,
-      top: stage * 0.13,
+      top,
       width: stage * 0.94,
       opacity: rise,
       transform: [{ translateY: (1 - rise) * 14 }],
@@ -153,7 +157,7 @@ function NativeTitle({ clock, stage }: { clock: SharedValue<number>; stage: numb
   });
   return (
     <Animated.View style={style}>
-      <Text style={{ textAlign: 'center', fontWeight: '800', letterSpacing: -0.4, color: theme.text, fontSize: Math.min(40, stage * 0.094) }}>
+      <Text style={{ textAlign: 'center', fontWeight: '800', letterSpacing: -0.4, color: theme.text, fontSize, lineHeight }}>
         My Rental Fleet
       </Text>
     </Animated.View>
