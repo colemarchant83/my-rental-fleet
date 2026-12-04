@@ -46,10 +46,10 @@ function bend(start: readonly [number, number], control: readonly [number, numbe
 
 const ICON = require('../../public/opening-icon.png');
 const QUADRANTS = [
-  { marginLeft: '0%', marginTop: '0%' },
-  { marginLeft: '-100%', marginTop: '0%' },
-  { marginLeft: '0%', marginTop: '-100%' },
-  { marginLeft: '-100%', marginTop: '-100%' },
+  { left: 0, top: 0 },
+  { left: '-100%', top: 0 },
+  { left: 0, top: '-100%' },
+  { left: '-100%', top: '-100%' },
 ] as const;
 
 function frameAt(t: number) {
@@ -84,7 +84,11 @@ function NativeTile({ index, clock, stage }: { index: number; clock: SharedValue
   const corner = QUADRANTS[index];
   return (
     <Animated.View style={style}>
-      <Image source={ICON} contentFit="cover" style={{ width: '200%', height: '200%', marginLeft: corner.marginLeft, marginTop: corner.marginTop }} />
+      <Image
+        source={ICON}
+        contentFit="cover"
+        style={{ position: 'absolute', width: '200%', height: '200%', left: corner.left, top: corner.top }}
+      />
     </Animated.View>
   );
 }
