@@ -2,6 +2,7 @@ import { createElement, useEffect, useRef, useState } from 'react';
 import { Image, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ImageStyle } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import { SPOTS, emptySide, formatDay, formatStamp, keepPhoto, keepVideo, returnFuelIsLower, type InspectionSide, type SpotId } from '../fleet-store';
@@ -514,6 +515,96 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
 
 const openedVideos = new Map<string, string>();
 
+function videoCacheName(url: string) {
+  let hash = 0;
+  for (let i = 0; i < url.length; i += 1) hash = (hash * 33 + url.charCodeAt(i)) >>> 0;
+  return `play-${hash.toString(36)}.mp4`;
+}
+
+function bytesFromBase64(value: string) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function readFileBytes(uri: string, position: number, length: number) {
+  const encoded = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64, position, length });
+  return bytesFromBase64(encoded);
+}
+
+/** A fragmented recording plays the first moment, then the picture stops while the clock keeps moving. */
+async function fileLooksFragmented(uri: string) {
+  const info = await FileSystem.getInfoAsync(uri).catch(() => null);
+  const size = info && info.exists && 'size' in info && typeof info.size === 'number' ? info.size : 0;
+  if (size < 16) return false;
+  let offset = 0;
+  for (let step = 0; step < 48 && offset + 8 <= size; step += 1) {
+    const header = await readFileBytes(uri, offset, 16);
+    const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+    let boxSize = view.getUint32(0);
+    const type = String.fromCharCode(header[4], header[5], header[6], header[7]);
+    if (type === 'moof' || type === 'styp') return true;
+    if (boxSize === 1 && header.length >= 16) boxSize = view.getUint32(8) * 2 ** 32 + view.getUint32(12);
+    if (type === 'ftyp') {
+      const sample = await readFileBytes(uri, offset, Math.min(boxSize || 64, 64));
+      if (looksFragmented(sample)) return true;
+    }
+    if (boxSize < 8) break;
+    offset += boxSize;
+  }
+  return false;
+}
+
+async function saveRemoteVideo(url: string, dest: File) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('download');
+  if (dest.exists) dest.delete();
+  dest.create();
+  const writer = dest.writableStream().getWriter();
+  try {
+    if (response.body && typeof response.body.getReader === 'function') {
+      const reader = response.body.getReader();
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        await writer.write(chunk.value);
+      }
+      return;
+    }
+    await writer.write(new Uint8Array(await response.arrayBuffer()));
+  } finally {
+    await writer.close();
+  }
+}
+
+async function phonePlayableVideo(uri: string) {
+  let source = uri;
+  if (uri.startsWith('http')) {
+    const dir = new Directory(Paths.cache, 'fleet-video');
+    if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+    const dest = new File(dir, videoCacheName(uri));
+    const head = await fetch(uri, { method: 'HEAD' }).catch(() => null);
+    const expected = Number(head?.headers.get('content-length') || 0);
+    if (!dest.exists || (expected > 0 && dest.size !== expected)) await saveRemoteVideo(uri, dest);
+    source = dest.uri;
+  }
+  if (!(await fileLooksFragmented(source))) return source;
+  const dir = new Directory(Paths.cache, 'fleet-video');
+  if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+  const flat = new File(dir, videoCacheName(`${uri}-flat`));
+  if (flat.exists && flat.size > 1024) return flat.uri;
+  const encoded = await FileSystem.readAsStringAsync(source, { encoding: FileSystem.EncodingType.Base64 });
+  const original = new Blob([bytesFromBase64(encoded)], { type: 'video/mp4' });
+  const fixed = await flattenIfFragmented(original);
+  if (flat.exists) flat.delete();
+  flat.create();
+  const writer = flat.writableStream().getWriter();
+  await writer.write(new Uint8Array(await fixed.arrayBuffer()));
+  await writer.close();
+  return flat.uri;
+}
+
 function cleanVideoUri(uri: string) {
   return uri.split('#')[0];
 }
@@ -671,6 +762,21 @@ export function VideoPreview({ uri, boxed }: { uri?: string; boxed?: boolean }) 
         setSrc(cached);
         return;
       }
+      if (Platform.OS !== 'web') {
+        setOpening(true);
+        setFailed(false);
+        try {
+          const local = await phonePlayableVideo(uri);
+          if (!live) return;
+          openedVideos.set(uri, local);
+          setSrc(local);
+        } catch {
+          if (live) setFailed(true);
+        } finally {
+          if (live) setOpening(false);
+        }
+        return;
+      }
       if (uri.startsWith('http')) {
         direct.current = cleanVideoUri(uri);
         const fragmented = await remoteLooksFragmented(direct.current).catch(() => false);
@@ -770,10 +876,16 @@ export function VideoPreview({ uri, boxed }: { uri?: string; boxed?: boolean }) 
 }
 
 function NativeVideo({ uri }: { uri: string }) {
-  const player = useVideoPlayer(uri, (player) => {
+  const player = useVideoPlayer(null, (player) => {
     player.loop = false;
   });
-  return <VideoView player={player} style={styles.videoFrame} nativeControls contentFit="cover" />;
+  useEffect(() => {
+    player.replace(uri);
+    return () => {
+      player.pause();
+    };
+  }, [player, uri]);
+  return <VideoView player={player} style={styles.videoFill} nativeControls contentFit="contain" allowsPictureInPicture={false} />;
 }
 
 function spotPhoto(photo?: { localUri?: string; remoteUrl?: string }) {
@@ -951,6 +1063,7 @@ const styles = StyleSheet.create({
   ghostText: { color: theme.text, fontWeight: '600' },
   count: { color: theme.green, marginTop: 6, fontSize: 13 },
   videoFrame: { position: 'relative', marginTop: 10, height: 220, borderRadius: 12, overflow: 'hidden', backgroundColor: '#1c1917', alignItems: 'center', justifyContent: 'center' },
+  videoFill: { width: '100%', height: 220, backgroundColor: '#1c1917' },
   videoBox: { position: 'relative', marginTop: 8, width: '100%', aspectRatio: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: '#1c1917', alignItems: 'center', justifyContent: 'center' },
   videoSize: { alignSelf: 'flex-end', marginTop: 8, paddingHorizontal: 12, paddingVertical: 8 },
   videoSizeText: { color: theme.action, fontWeight: '800', fontSize: 15 },
