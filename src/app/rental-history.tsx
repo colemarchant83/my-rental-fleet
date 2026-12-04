@@ -1,6 +1,5 @@
 import { createElement, useEffect, useRef, useState } from 'react';
 import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -22,18 +21,6 @@ function cardStamp(rental: LocalRental) {
     return [value.fuel, value.miles, value.hours, value.notes, value.videoUrl || value.videoUri, photos].join('|');
   };
   return [rental.localId, rental.remoteId, rental.status, rental.renterName, rental.sync, side(rental.checkout), side(rental.checkin)].join('~');
-}
-
-function forgetInspectionDraft(vehicleId?: string) {
-  if (!vehicleId) return;
-  for (const mode of ['checkout', 'checkin']) {
-    const key = `fleet-inspection-draft:${vehicleId}:${mode}`;
-    if (Platform.OS === 'web') {
-      if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
-    } else {
-      void AsyncStorage.removeItem(key);
-    }
-  }
 }
 
 export default function RentalHistory({ localId: localIdProp, onBack }: { localId?: string; onBack?: () => void } = {}) {
@@ -95,10 +82,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
     }, 8000);
     const refresh = async () => {
       const show = (next: LocalRental | null) => {
-        if (next) {
-          setGaveUp(false);
-          forgetInspectionDraft(next.vehicleId);
-        }
+        if (next) setGaveUp(false);
         setRental((current) => {
           if (!next) return current;
           if (current && cardStamp(current) === cardStamp(next)) return current;

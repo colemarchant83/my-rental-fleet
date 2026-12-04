@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, Platform } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { InspectionForm } from '../components/inspection-form';
 import { emptySide, cacheOpenCheckoutMedia, loadCachedVehicles, openRentalFor, saveCheckin, saveCheckout, type InspectionSide } from '../fleet-store';
 import { goBack } from '../components/back-link';
+import { readInspectionDraft, removeInspectionDraft, writeInspectionDraft } from '../unsaved';
 import { theme } from '../theme';
 
 function draftKey(vehicleId: string, mode: string) {
   return `fleet-inspection-draft:${vehicleId}:${mode}`;
+}
+
+function rememberDraft(vehicleId: string, mode: string, renterName: string, side: InspectionSide, openId: string | null) {
+  return writeInspectionDraft(draftKey(vehicleId, mode), JSON.stringify({ renterName, side, openId }));
 }
 
 export default function InspectionScreen() {
@@ -26,35 +31,58 @@ export default function InspectionScreen() {
   const [error, setError] = useState('');
   const sideRef = useRef(side);
   sideRef.current = side;
+  const renterRef = useRef(renterName);
+  renterRef.current = renterName;
+  const openRef = useRef(openId);
+  openRef.current = openId;
   const skipDraft = useRef(true);
   const saveTries = useRef(0);
 
   useEffect(() => {
-    if (!vehicleId || Platform.OS !== 'web') {
+    if (!vehicleId) {
       skipDraft.current = false;
       return;
     }
-    try {
-      const raw = localStorage.getItem(draftKey(vehicleId, mode));
-      if (raw) {
+    let live = true;
+    skipDraft.current = true;
+    void (async () => {
+      try {
+        const raw = await readInspectionDraft(draftKey(vehicleId, mode));
+        if (!live || !raw) return;
         const saved = JSON.parse(raw) as { renterName?: string; side?: InspectionSide; openId?: string };
         if (saved.side) setSide(saved.side);
         if (saved.renterName) setRenterName(saved.renterName);
         if (saved.openId) setOpenId(saved.openId);
+      } catch {
+        /* A bad draft should not block the inspection. */
+      } finally {
+        if (live) skipDraft.current = false;
       }
-    } catch {
-      /* A bad draft should not block the inspection. */
-    }
-    const timer = setTimeout(() => {
-      skipDraft.current = false;
-    }, 0);
-    return () => clearTimeout(timer);
+    })();
+    return () => {
+      live = false;
+    };
   }, [vehicleId, mode]);
 
   useEffect(() => {
-    if (skipDraft.current || !vehicleId || Platform.OS !== 'web') return;
-    localStorage.setItem(draftKey(vehicleId, mode), JSON.stringify({ renterName, side, openId }));
+    if (skipDraft.current || !vehicleId) return;
+    void rememberDraft(vehicleId, mode, renterName, side, openId);
   }, [vehicleId, mode, renterName, side, openId]);
+
+  useEffect(() => {
+    if (!vehicleId) return;
+    const flush = () => {
+      if (skipDraft.current) return;
+      void rememberDraft(vehicleId, mode, renterRef.current, sideRef.current, openRef.current);
+    };
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') flush();
+    });
+    return () => {
+      flush();
+      sub.remove();
+    };
+  }, [vehicleId, mode]);
 
   useEffect(() => {
     if (!vehicleId) return;
@@ -62,20 +90,20 @@ export default function InspectionScreen() {
       const found = saved.find((item) => item.id === vehicleId);
       if (!found) return;
       setNickname(found.nickname || '');
-      if (mode === 'checkin' && found.renterName) setRenterName(found.renterName);
+      if (mode === 'checkin' && found.renterName) setRenterName((current) => current.trim() || found.renterName || '');
     });
     void getDoc(doc(db, 'vehicles', vehicleId)).then((snap) => {
       if (!snap.exists()) return;
       const data = snap.data();
       setNickname(String(data.nickname || ''));
-      if (mode === 'checkin' && data.renterName) setRenterName(String(data.renterName));
+      if (mode === 'checkin' && data.renterName) setRenterName((current) => current.trim() || String(data.renterName));
     }).catch(() => undefined);
     if (mode === 'checkin') {
       void (async () => {
         const rental = await openRentalFor(vehicleId);
         if (!rental) return;
         setOpenId(rental.localId);
-        if (rental.renterName) setRenterName(rental.renterName);
+        if (rental.renterName) setRenterName((current) => current.trim() || rental.renterName);
         setCheckoutSide(rental.checkout);
         await cacheOpenCheckoutMedia();
         const saved = await openRentalFor(vehicleId);
@@ -117,6 +145,8 @@ export default function InspectionScreen() {
       };
       if (mode === 'checkout') {
         const rental = await saveCheckout(vehicleId, renterName, currentSide);
+        skipDraft.current = true;
+        await removeInspectionDraft(draftKey(vehicleId, mode));
         openCard(rental.localId);
         return;
       }
@@ -129,6 +159,8 @@ export default function InspectionScreen() {
         return;
       }
       await saveCheckin(localId, currentSide);
+      skipDraft.current = true;
+      await removeInspectionDraft(draftKey(vehicleId, mode));
       openCard(localId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save');
@@ -150,7 +182,8 @@ export default function InspectionScreen() {
         onChange={setSide}
         onSave={() => void save()}
         onCancel={() => {
-          if (vehicleId && Platform.OS === 'web') localStorage.removeItem(draftKey(vehicleId, mode));
+          skipDraft.current = true;
+          if (vehicleId) void removeInspectionDraft(draftKey(vehicleId, mode));
           goBack(router);
         }}
         saving={saving}

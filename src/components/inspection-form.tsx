@@ -248,7 +248,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
           : 'Record the machine as it comes back. Checkout photos stay beside these so you can compare them.'}
       </Text>
       <View style={styles.warnBox}>
-        <Text style={styles.warnText}>Save this inspection before you close the app. If you close it first, this inspection may not be saved.</Text>
+        <Text style={styles.warnText}>If you close the app or the phone dies, this inspection stays here. Tap Save when it is finished. Cancel inspection if you do not want to keep it.</Text>
       </View>
       <Pressable style={styles.save} onPress={onSave} disabled={saving}>
         <Text style={styles.saveText}>
@@ -439,7 +439,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Text style={styles.help}>The save time is stamped automatically, along with each photo, video, and note.</Text>
       <View style={styles.warnBox}>
-        <Text style={styles.warnText}>Save this inspection before you close the app. If you close it first, this inspection may not be saved.</Text>
+        <Text style={styles.warnText}>If you close the app or the phone dies, this inspection stays here. Tap Save when it is finished. Cancel inspection if you do not want to keep it.</Text>
       </View>
       <Pressable style={styles.save} onPress={onSave} disabled={saving}>
         <Text style={styles.saveText}>

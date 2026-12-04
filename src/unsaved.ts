@@ -42,6 +42,26 @@ async function draftValue(key: string) {
   return AsyncStorage.getItem(key);
 }
 
+export async function readInspectionDraft(key: string) {
+  return draftValue(key);
+}
+
+export async function writeInspectionDraft(key: string, value: string) {
+  if (Platform.OS === 'web') {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+    return;
+  }
+  await AsyncStorage.setItem(key, value);
+}
+
+export async function removeInspectionDraft(key: string) {
+  if (Platform.OS === 'web') {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+    return;
+  }
+  await AsyncStorage.removeItem(key);
+}
+
 export async function unsavedForVehicle(vehicleId: string) {
   const next: UnsavedInspection[] = [];
   for (const mode of ['checkout', 'checkin'] as const) {
