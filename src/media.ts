@@ -258,6 +258,8 @@ function looksLikeImage(bytes: Uint8Array) {
   if (bytes[0] === 0x89 && bytes[1] === 0x50) return true;
   if (bytes[0] === 0x47 && bytes[1] === 0x49) return true;
   if (bytes[0] === 0x52 && bytes[1] === 0x49) return true;
+  // HEIC / HEIF from the iPhone camera starts with "....ftyp"
+  if (bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return true;
   return false;
 }
 
@@ -298,7 +300,10 @@ async function localCopyOfRemote(url: string) {
   const dest = `${dir}${remoteCacheName(url)}`;
   if (await readableImage(dest)) return dest;
   await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => undefined);
-  const response = await fetch(url).catch(() => null);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  const response = await fetch(url, { signal: controller.signal }).catch(() => null);
+  clearTimeout(timer);
   if (!response?.ok) return '';
   const buffer = await response.arrayBuffer().catch(() => null);
   if (!buffer || buffer.byteLength < 32) return '';
@@ -313,7 +318,16 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string, paced = fal
   const localFile = resolveStoredUri(localUri);
   const stored = [localFile, remoteUrl].find((uri) => isStoredFile(uri));
   const direct = [localFile, remoteUrl].find((uri) => !!uri && (uri.startsWith('http') || uri.startsWith('blob:') || uri.startsWith('data:')));
-  const [shown, setShown] = useState('');
+  const phoneFile = Platform.OS !== 'web'
+    && !!localFile
+    && !localFile.startsWith('http')
+    && !localFile.startsWith('idb:')
+    && !localFile.startsWith('blob:')
+    && !localFile.startsWith('data:')
+    ? localFile
+    : '';
+  const localNow = phoneFile || (stored && Platform.OS !== 'web' && !stored.startsWith('idb:') ? resolveStoredUri(stored) : '');
+  const [shown, setShown] = useState(localNow);
   const [remoteFailed, setRemoteFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -333,17 +347,16 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string, paced = fal
         live = false;
       };
     }
+    if (phoneFile) {
+      setShown(phoneFile);
+      return () => {
+        live = false;
+      };
+    }
     if (stored && Platform.OS !== 'web') {
-      const path = resolveStoredUri(stored);
-      setShown(path);
-      const prepare = () => readableImage(path).then((ok) => {
-        if (ok) return path;
-        if (direct?.startsWith('http')) return localCopyOfRemote(direct);
-        return path;
-      });
-      void (paced ? scheduleThumb(prepare) : prepare()).then((next) => {
-        if (live) setShown(next || path);
-      });
+      // The file is already on the phone. Checking every photo, and re-downloading
+      // iPhone HEIC files that fail a JPEG test, is what made airplane-mode opens stall.
+      setShown(resolveStoredUri(stored));
       return () => {
         live = false;
       };
@@ -362,7 +375,7 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string, paced = fal
     return () => {
       live = false;
     };
-  }, [localUri, remoteUrl, stored, direct, paced]);
+  }, [localUri, remoteUrl, stored, direct, paced, phoneFile]);
 
   const waitingOnPhone = !!stored?.startsWith('idb:') && !shown;
   const waitingLocal = Platform.OS !== 'web' && !!stored && !stored.startsWith('idb:') && !shown && !remoteFailed;

@@ -14,6 +14,26 @@ import { flattenIfFragmented, looksFragmented, remoteLooksFragmented } from '../
 import { beginUpload } from '../r2';
 import { theme } from '../theme';
 
+let iosPaintActive = 0;
+const iosPaintWaiters: (() => void)[] = [];
+
+function takeIosPaintSlot(): Promise<() => void> {
+  return new Promise((resolve) => {
+    const start = () => {
+      iosPaintActive += 1;
+      let released = false;
+      resolve(() => {
+        if (released) return;
+        released = true;
+        iosPaintActive -= 1;
+        iosPaintWaiters.shift()?.();
+      });
+    };
+    if (iosPaintActive < 6) start();
+    else iosPaintWaiters.push(start);
+  });
+}
+
 const FUEL = ['Not recorded', 'Empty', '1/4 tank', '1/2 tank', '3/4 tank', 'Full'];
 const webModalBackdrop = Platform.OS === 'web'
   ? ({ position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, height: '100dvh', maxHeight: '100dvh' } as const)
@@ -964,9 +984,46 @@ function MediaImage({ uri, remoteUrl, style, onOpen, enlarge = true }: { uri: st
   const remote = uri.startsWith('http') ? uri : remoteUrl;
   const display = useDisplayUri(local, remote?.startsWith('http') ? remote : undefined);
   const shown = display.uri || (Platform.OS === 'web' ? uri : local && !local.startsWith('idb:') ? local : '');
+  const [paint, setPaint] = useState(Platform.OS !== 'ios');
+  const releaseRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !shown) return;
+    let live = true;
+    void takeIosPaintSlot().then((release) => {
+      if (!live) {
+        release();
+        return;
+      }
+      releaseRef.current = release;
+      setPaint(true);
+    });
+    return () => {
+      live = false;
+      releaseRef.current?.();
+      releaseRef.current = null;
+    };
+  }, [shown]);
   const frame = [style, { overflow: 'hidden' as const, position: 'relative' as const }];
-  if (!shown) return <View style={style} />;
-  const image = <PhotoImage source={shown} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy={shown.startsWith('http') ? 'memory-disk' : 'disk'} onError={display.failRemote} />;
+  if (!shown || !paint) return <View style={style} />;
+  const finishPaint = () => {
+    releaseRef.current?.();
+    releaseRef.current = null;
+  };
+  const image = (
+    <PhotoImage
+      source={shown}
+      style={StyleSheet.absoluteFill}
+      contentFit="cover"
+      allowDownscaling
+      cachePolicy={shown.startsWith('http') ? 'memory-disk' : Platform.OS === 'ios' ? 'memory' : 'disk'}
+      transition={0}
+      onLoad={finishPaint}
+      onError={() => {
+        finishPaint();
+        display.failRemote();
+      }}
+    />
+  );
   if (!onOpen) return <View style={frame}>{image}</View>;
   return (
     <Pressable
