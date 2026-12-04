@@ -9,7 +9,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/images/icon.png",
-      "bundleIdentifier": "com.myrentalfleet.app"
+      "bundleIdentifier": "com.myrentalfleet.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.myrentalfleet.app",
@@ -51,6 +54,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "345e0139-5ec2-4e2b-9f04-f3c9b92408ae"
+      }
     }
   }
 }
