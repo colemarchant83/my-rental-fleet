@@ -49,6 +49,14 @@
           "microphonePermission": "Record sound with the walk-around video.",
           "recordAudioAndroid": true
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose inspection and machine photos from your library.",
+          "cameraPermission": "Scan a VIN barcode and record the walk-around of a machine.",
+          "microphonePermission": "Record sound with the walk-around video."
+        }
       ]
     ],
     "experiments": {

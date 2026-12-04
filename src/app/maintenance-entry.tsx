@@ -340,7 +340,8 @@ export default function MaintenanceEntryScreen() {
               style={styles.save}
               onPress={() => {
                 setLibraryOpen(false);
-                void addPhotos(false);
+                if (Platform.OS === 'ios') setTimeout(() => void addPhotos(false), 450);
+                else void addPhotos(false);
               }}
             >
               <Text style={styles.saveText}>Continue</Text>

@@ -42,6 +42,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
   const [videoOpen, setVideoOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelConfirm, setCancelConfirm] = useState(false);
+  const pendingPicker = useRef<{ spotId: SpotId; camera: boolean } | null>(null);
   const [online, setOnline] = useState(false);
   const [orientationKey, setOrientationKey] = useState(0);
   const sideRef = useRef(side);
@@ -135,16 +136,24 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
   const addPhotos = async (spotId: SpotId, camera: boolean) => {
     const room = 4 - sideRef.current.spots[spotId].photos.length;
     if (room <= 0) return;
-    const options = {
-      mediaTypes: ['images'] as ImagePicker.MediaType[],
-      quality: 0.92,
-      allowsMultipleSelection: !camera,
-      selectionLimit: room,
-    };
-    const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
-    if (result.canceled) return;
     setPhotoError('');
     try {
+      if (Platform.OS !== 'web') {
+        const permission = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+        const allowed = permission.granted || ('accessPrivileges' in permission && permission.accessPrivileges === 'limited');
+        if (!allowed) {
+          setPhotoError(camera ? 'Allow camera access in Settings to take a photo.' : 'Allow photo access in Settings to choose a photo.');
+          return;
+        }
+      }
+      const options = {
+        mediaTypes: ['images'] as ImagePicker.MediaType[],
+        quality: 0.92,
+        allowsMultipleSelection: !camera,
+        selectionLimit: room,
+      };
+      const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      if (result.canceled) return;
       const saved = [];
       for (const asset of result.assets.slice(0, room)) {
         saved.push(await keepPhoto(asset.uri));
@@ -164,6 +173,29 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
     } catch (error) {
       setPhotoError(error instanceof Error ? error.message : 'This photo could not be saved on the device. Try again.');
     }
+  };
+
+  const openPicker = (spotId: SpotId, camera: boolean) => {
+    if (Platform.OS === 'web') {
+      void addPhotos(spotId, camera);
+      return;
+    }
+    pendingPicker.current = { spotId, camera };
+    if (Platform.OS !== 'ios') {
+      setTimeout(() => {
+        const pending = pendingPicker.current;
+        if (!pending) return;
+        pendingPicker.current = null;
+        void addPhotos(pending.spotId, pending.camera);
+      }, 400);
+    }
+  };
+
+  const finishPickerModal = () => {
+    const pending = pendingPicker.current;
+    if (!pending) return;
+    pendingPicker.current = null;
+    void addPhotos(pending.spotId, pending.camera);
   };
 
   const removePhoto = (spotId: SpotId, photoId: string) => {
@@ -417,7 +449,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       <Pressable onPress={() => { setCancelConfirm(false); setCancelOpen(true); }} disabled={saving} style={styles.cancelInspection}>
         <Text style={styles.cancelInspectionText}>Cancel inspection</Text>
       </Pressable>
-      <Modal key={`photos-${orientationKey}`} visible={photoChoice !== null} transparent animationType="fade" onRequestClose={() => setPhotoChoice(null)}>
+      <Modal key={`photos-${orientationKey}`} visible={photoChoice !== null} transparent animationType="fade" onRequestClose={() => setPhotoChoice(null)} onDismiss={finishPickerModal}>
         <View style={[styles.modalBackdrop, webModalBackdrop]}>
           <View style={styles.modalCard}>
             <Text style={styles.spotTitle}>Add photos</Text>
@@ -425,8 +457,9 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
               style={styles.save}
               onPress={() => {
                 const spotId = photoChoice;
+                if (!spotId) return;
+                openPicker(spotId, true);
                 setPhotoChoice(null);
-                if (spotId) void addPhotos(spotId, true);
               }}
             >
               <Text style={styles.saveText}>Take Photo</Text>
@@ -486,7 +519,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       </Modal>
       <ZoomModal uri={zoom} onClose={() => setZoom(null)} />
       <WalkaroundRecorder visible={videoOpen} onClose={() => setVideoOpen(false)} onRecorded={addVideo} />
-      <Modal key={`library-${orientationKey}`} visible={librarySpot !== null} transparent animationType="fade" onRequestClose={() => setLibrarySpot(null)}>
+      <Modal key={`library-${orientationKey}`} visible={librarySpot !== null} transparent animationType="fade" onRequestClose={() => setLibrarySpot(null)} onDismiss={finishPickerModal}>
         <View style={[styles.modalBackdrop, webModalBackdrop]}>
           <View style={styles.modalCard}>
             <Text style={styles.spotTitle}>Photo library</Text>
@@ -497,8 +530,9 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
               style={styles.save}
               onPress={() => {
                 const spotId = librarySpot;
+                if (!spotId) return;
+                openPicker(spotId, false);
                 setLibrarySpot(null);
-                if (spotId) void addPhotos(spotId, false);
               }}
             >
               <Text style={styles.saveText}>Continue</Text>
