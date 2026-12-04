@@ -145,10 +145,14 @@ export default {
           headers: { ...cors(origin), 'Content-Range': `bytes */${head.size}` },
         });
       }
-      const object = await env.BUCKET.get(key, range ? { range } : undefined);
+      const type = head.httpMetadata?.contentType || '';
+      const image = type.startsWith('image/') || /\.(jpe?g|png|webp|heic|gif)$/i.test(key);
+      const whole = range && range !== 'unsatisfiable' && range.offset === 0 && range.length === head.size;
+      const partial = !image && range && range !== 'unsatisfiable' && !whole;
+      const object = await env.BUCKET.get(key, partial ? { range } : undefined);
       if (!object) return new Response('Not found', { status: 404, headers: cors(origin) });
-      // A full file must be 200. Marking it 206 makes the iPhone refuse to play and makes Android stop partway through.
-      const span = requested && object.range ? object.range : null;
+      // A full file must be 200. A partial response makes the iPhone refuse the photo.
+      const span = partial && object.range ? object.range : null;
       const status = span ? 206 : 200;
       const length = span ? span.length : object.size;
       const headers = {

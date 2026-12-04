@@ -825,7 +825,7 @@ function MediaImage({ uri, style, onOpen }: { uri: string; style: StyleProp<Imag
         setDirect('');
         return;
       }
-      if (uri.startsWith('blob:') || uri.startsWith('data:')) {
+      if (uri.startsWith('blob:') || uri.startsWith('data:') || uri.startsWith('file:') || uri.includes('fleet-media/')) {
         setDirect(uri);
         return;
       }

@@ -241,60 +241,84 @@ export async function warmDisplayUri(localUri?: string) {
   if (blob) displayUrls.set(localUri, URL.createObjectURL(blob));
 }
 
+function remoteCacheName(url: string) {
+  let hash = 0;
+  for (let i = 0; i < url.length; i += 1) hash = (hash * 33 + url.charCodeAt(i)) >>> 0;
+  return `remote-${hash.toString(36)}.${extension(url, 'jpg')}`;
+}
+
+/** Download a stored photo onto this phone. The iPhone image loader asks for a partial file and then refuses it. */
+async function localCopyOfRemote(url: string) {
+  const root = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
+  if (!root) return '';
+  const dir = `${root}fleet-media/`;
+  await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined);
+  const dest = `${dir}${remoteCacheName(url)}`;
+  const info = await FileSystem.getInfoAsync(dest).catch(() => null);
+  if (info && info.exists && 'size' in info && typeof info.size === 'number' && info.size > 0) return info.uri || dest;
+  const result = await FileSystem.downloadAsync(url, dest).catch(() => null);
+  if (!result || (result.status !== 200 && result.status !== 201)) {
+    await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => undefined);
+    return '';
+  }
+  return result.uri || dest;
+}
+
 export function useDisplayUri(localUri?: string, remoteUrl?: string) {
   const stored = [localUri, remoteUrl].find((uri) => isStoredFile(uri));
-  const [shown, setShown] = useState(() => (stored ? displayUrls.get(stored) ?? '' : ''));
+  const direct = [localUri, remoteUrl].find((uri) => !!uri && (uri.startsWith('http') || uri.startsWith('blob:') || uri.startsWith('data:')));
+  const [shown, setShown] = useState('');
   const [remoteFailed, setRemoteFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     setRemoteFailed(false);
     let live = true;
-    if (!stored) {
+    if (stored?.startsWith('idb:')) {
+      const known = displayUrls.get(stored);
+      if (known) setShown(known);
+      else {
+        setShown('');
+        void scheduleThumb(() => warmDisplayUri(stored)).then(() => {
+          if (live) setShown(displayUrls.get(stored) ?? '');
+        });
+      }
+      return () => {
+        live = false;
+      };
+    }
+    if (stored && Platform.OS !== 'web') {
+      setShown(stored);
+      return () => {
+        live = false;
+      };
+    }
+    if (Platform.OS !== 'web' && direct?.startsWith('http')) {
       setShown('');
-      return () => {
-        live = false;
-      };
-    }
-    const known = displayUrls.get(stored);
-    if (known) {
-      setShown(known);
-      return () => {
-        live = false;
-      };
-    }
-    if (stored.startsWith('idb:')) {
-      void scheduleThumb(() => warmDisplayUri(stored)).then(() => {
-        if (live) setShown(displayUrls.get(stored) ?? '');
+      void localCopyOfRemote(direct).then((path) => {
+        if (live) setShown(path || direct);
       });
       return () => {
         live = false;
       };
     }
-    if (Platform.OS === 'web') {
-      setShown('');
-      return () => {
-        live = false;
-      };
-    }
-    void FileSystem.readAsStringAsync(stored, { encoding: FileSystem.EncodingType.Base64 })
-      .then((base64) => {
-        if (live && base64) setShown(`data:${contentTypeFor(stored)};base64,${base64}`);
-      })
-      .catch(() => {
-        if (live) setShown('');
-      });
+    setShown('');
     return () => {
       live = false;
     };
-  }, [localUri, remoteUrl, stored]);
+  }, [localUri, remoteUrl, stored, direct]);
 
-  const direct = [localUri, remoteUrl].find((uri) => !!uri && (uri.startsWith('http') || uri.startsWith('blob:') || uri.startsWith('data:')));
   const waitingOnPhone = !!stored?.startsWith('idb:') && !shown;
+  const waitingDownload = Platform.OS !== 'web' && !!direct?.startsWith('http') && !stored && !shown && !remoteFailed;
   return {
-    uri: shown || (waitingOnPhone || remoteFailed ? '' : direct ?? ''),
+    uri: shown || (waitingOnPhone || waitingDownload || remoteFailed ? '' : direct ?? ''),
     attempt,
     failRemote: () => {
+      if (shown && direct?.startsWith('http') && shown !== direct) {
+        setShown('');
+        void localCopyOfRemote(direct).then((path) => setShown(path || direct));
+        return;
+      }
       if (attempt < 1 && direct?.startsWith('http')) {
         setAttempt(1);
         return;
