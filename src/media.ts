@@ -241,27 +241,61 @@ export async function warmDisplayUri(localUri?: string) {
   if (blob) displayUrls.set(localUri, URL.createObjectURL(blob));
 }
 
+function looksLikeImage(bytes: Uint8Array) {
+  if (bytes.length < 8) return false;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return true;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return true;
+  if (bytes[0] === 0x47 && bytes[1] === 0x49) return true;
+  if (bytes[0] === 0x52 && bytes[1] === 0x49) return true;
+  return false;
+}
+
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = '';
+  const chunk = 0x2000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function readableImage(uri: string) {
+  const info = await FileSystem.getInfoAsync(uri).catch(() => null);
+  if (!info?.exists || !('size' in info) || typeof info.size !== 'number' || info.size < 32) return false;
+  const head = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64, position: 0, length: 16 }).catch(() => '');
+  if (!head) return false;
+  const start = Uint8Array.from(atob(head), (char) => char.charCodeAt(0));
+  if (!(start[0] === 0xff && start[1] === 0xd8)) return looksLikeImage(start);
+  const tail = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64, position: Math.max(0, info.size - 2), length: 2 }).catch(() => '');
+  if (!tail) return false;
+  const end = Uint8Array.from(atob(tail), (char) => char.charCodeAt(0));
+  return end[0] === 0xff && end[1] === 0xd9;
+}
+
 function remoteCacheName(url: string) {
   let hash = 0;
   for (let i = 0; i < url.length; i += 1) hash = (hash * 33 + url.charCodeAt(i)) >>> 0;
-  return `remote-${hash.toString(36)}.${extension(url, 'jpg')}`;
+  return `photo-${hash.toString(36)}.${extension(url, 'jpg')}`;
 }
 
-/** Download a stored photo onto this phone. The iPhone image loader asks for a partial file and then refuses it. */
+/** Save the whole stored photo. A partial download is not a picture the iPhone can show. */
 async function localCopyOfRemote(url: string) {
   const root = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
   if (!root) return '';
   const dir = `${root}fleet-media/`;
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined);
   const dest = `${dir}${remoteCacheName(url)}`;
-  const info = await FileSystem.getInfoAsync(dest).catch(() => null);
-  if (info && info.exists && 'size' in info && typeof info.size === 'number' && info.size > 0) return info.uri || dest;
-  const result = await FileSystem.downloadAsync(url, dest).catch(() => null);
-  if (!result || (result.status !== 200 && result.status !== 201)) {
-    await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => undefined);
-    return '';
-  }
-  return result.uri || dest;
+  if (await readableImage(dest)) return dest;
+  await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => undefined);
+  const response = await fetch(url).catch(() => null);
+  if (!response?.ok) return '';
+  const buffer = await response.arrayBuffer().catch(() => null);
+  if (!buffer || buffer.byteLength < 32) return '';
+  const bytes = new Uint8Array(buffer);
+  if (!looksLikeImage(bytes)) return '';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && !(bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9)) return '';
+  await FileSystem.writeAsStringAsync(dest, bytesToBase64(bytes), { encoding: FileSystem.EncodingType.Base64 });
+  return (await readableImage(dest)) ? dest : '';
 }
 
 export function useDisplayUri(localUri?: string, remoteUrl?: string) {
@@ -288,7 +322,21 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string) {
       };
     }
     if (stored && Platform.OS !== 'web') {
-      setShown(stored);
+      setShown('');
+      void readableImage(stored).then((ok) => {
+        if (!live) return;
+        if (ok) {
+          setShown(stored);
+          return;
+        }
+        if (direct?.startsWith('http')) {
+          void localCopyOfRemote(direct).then((path) => {
+            if (live) setShown(path);
+          });
+          return;
+        }
+        setShown('');
+      });
       return () => {
         live = false;
       };
@@ -296,7 +344,7 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string) {
     if (Platform.OS !== 'web' && direct?.startsWith('http')) {
       setShown('');
       void localCopyOfRemote(direct).then((path) => {
-        if (live) setShown(path || direct);
+        if (live) setShown(path);
       });
       return () => {
         live = false;
@@ -315,8 +363,10 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string) {
     attempt,
     failRemote: () => {
       if (shown && direct?.startsWith('http') && shown !== direct) {
+        const bad = shown;
         setShown('');
-        void localCopyOfRemote(direct).then((path) => setShown(path || direct));
+        void FileSystem.deleteAsync(bad, { idempotent: true }).catch(() => undefined);
+        void localCopyOfRemote(direct).then((path) => setShown(path));
         return;
       }
       if (attempt < 1 && direct?.startsWith('http')) {

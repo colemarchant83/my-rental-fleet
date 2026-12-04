@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Image as StoredImage } from 'expo-image';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -458,7 +459,7 @@ export default function AddScreen() {
 function ListPhoto({ localUri, remoteUrl }: { localUri?: string; remoteUrl?: string }) {
   const display = useDisplayUri(localUri, remoteUrl);
   if (!display.uri) return <View style={styles.thumb} />;
-  return <Image source={{ uri: display.uri }} style={styles.thumb} resizeMode="contain" onError={display.failRemote} />;
+  return <StoredImage source={display.uri} style={styles.thumb} contentFit="contain" onError={display.failRemote} />;
 }
 
 const styles = StyleSheet.create({

@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
@@ -252,7 +253,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
       ) : (
         <>
       {display.uri ? (
-        <Image key={display.attempt} source={{ uri: display.uri }} style={styles.photo} resizeMode="contain" onError={display.failRemote} />
+        <Image key={display.attempt} source={display.uri} style={styles.photo} contentFit="contain" onError={display.failRemote} />
       ) : (
         <View style={styles.placeholder}>
           <Text style={styles.muted}>No photo yet — add one so the crew can spot this machine at a glance.</Text>

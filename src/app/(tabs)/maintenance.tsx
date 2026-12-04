@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { collection, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -173,7 +174,7 @@ export default function MaintenanceScreen() {
 function CoverImage({ localUri, remoteUrl, compact }: { localUri?: string; remoteUrl?: string; compact?: boolean }) {
   const display = useDisplayUri(localUri, remoteUrl);
   if (!display.uri) return compact ? <View style={styles.thumb} /> : null;
-  return <Image key={display.attempt} source={{ uri: display.uri }} style={compact ? styles.thumb : styles.photo} resizeMode="contain" onError={display.failRemote} />;
+  return <Image key={display.attempt} source={display.uri} style={compact ? styles.thumb : styles.photo} contentFit="contain" onError={display.failRemote} />;
 }
 
 const styles = StyleSheet.create({
