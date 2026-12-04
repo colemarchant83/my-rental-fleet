@@ -7,6 +7,12 @@
     "production": {
       "distribution": "store",
       "autoIncrement": true
+    },
+    "android-apk": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {
