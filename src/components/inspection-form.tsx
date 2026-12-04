@@ -1,9 +1,10 @@
 import { createElement, useEffect, useRef, useState } from 'react';
-import { Image, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ImageStyle } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ImageStyle } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
+import { Image as PhotoImage } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { SPOTS, emptySide, formatDay, formatStamp, keepPhoto, keepVideo, returnFuelIsLower, type InspectionSide, type SpotId } from '../fleet-store';
 import { ZoomModal } from './zoom-modal';
@@ -316,14 +317,13 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
         const earlier = checkout?.spots?.[spot.id];
         const earlierPhotos = earlier?.photos ?? [];
         if (earlier) {
-          const checkoutPhoto = spotPhoto(earlierPhotos[0]);
           return (
             <View key={spot.id} style={styles.spot}>
               <Text style={styles.spotTitle}>{spot.label}</Text>
               <View style={styles.compare}>
                 <View style={styles.compareCol}>
                   <Text style={styles.compareLabel}>From checkout</Text>
-                  {checkoutPhoto ? <MediaImage uri={checkoutPhoto} style={styles.compareShot} onOpen={setZoom} /> : <View style={styles.compareFrame}><Text style={styles.blankText}>No checkout photo</Text></View>}
+                  {earlierPhotos[0] ? <MediaImage uri={spotPhoto(earlierPhotos[0])} remoteUrl={earlierPhotos[0].remoteUrl} style={styles.compareShot} onOpen={setZoom} /> : <View style={styles.compareFrame}><Text style={styles.blankText}>No checkout photo</Text></View>}
                   <ThumbRow photos={earlierPhotos.slice(1)} onOpen={setZoom} />
                   {earlier.note ? <Text style={styles.compareNote}>{earlier.note}</Text> : null}
                   {earlier.status === 'issue' ? (
@@ -934,7 +934,7 @@ function ThumbRow({ photos, onOpen, onRemove }: { photos: { id: string; localUri
     <View style={styles.thumbRow}>
       {photos.map((photo) => (
         <View key={photo.id} style={styles.thumbSlot}>
-          <MediaImage uri={photo.localUri || photo.remoteUrl || ''} style={styles.thumbFill} onOpen={onOpen} />
+          <MediaImage uri={photo.localUri || photo.remoteUrl || ''} remoteUrl={photo.remoteUrl} style={styles.thumbFill} onOpen={onOpen} enlarge={false} />
           {onRemove ? (
             <Pressable style={styles.photoX} onPress={() => onRemove(photo.id)} hitSlop={8}>
               <Text style={styles.photoXText}>×</Text>
@@ -957,40 +957,14 @@ function RemovablePhoto({ uri, style, wide, onOpen, onRemove }: { uri: string; s
   );
 }
 
-function MediaImage({ uri, style, onOpen }: { uri: string; style: StyleProp<ImageStyle>; onOpen?: (uri: string) => void }) {
-  const display = useDisplayUri(uri.startsWith('idb:') ? uri : undefined, uri.startsWith('http') ? uri : undefined);
-  const [direct, setDirect] = useState('');
-  useEffect(() => {
-    if (uri.startsWith('idb:') || uri.startsWith('http')) {
-      setDirect('');
-      return;
-    }
-    let live = true;
-    const load = async () => {
-      if (!uri) {
-        setDirect('');
-        return;
-      }
-      if (uri.startsWith('blob:') || uri.startsWith('data:') || uri.startsWith('file:') || uri.includes('fleet-media/')) {
-        setDirect(uri);
-        return;
-      }
-      try {
-        const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
-        if (live) setDirect(`data:${contentTypeFor(uri)};base64,${base64}`);
-      } catch {
-        if (live) setDirect('');
-      }
-    };
-    void load();
-    return () => {
-      live = false;
-    };
-  }, [uri]);
-  const shown = display.uri || direct;
+function MediaImage({ uri, remoteUrl, style, onOpen, enlarge = true }: { uri: string; remoteUrl?: string; style: StyleProp<ImageStyle>; onOpen?: (uri: string) => void; enlarge?: boolean }) {
+  const local = uri && !uri.startsWith('http') ? uri : undefined;
+  const remote = uri.startsWith('http') ? uri : remoteUrl;
+  const display = useDisplayUri(local, remote?.startsWith('http') ? remote : undefined);
+  const shown = display.uri || (Platform.OS === 'web' ? uri : local && !local.startsWith('idb:') ? local : '');
   const frame = [style, { overflow: 'hidden' as const, position: 'relative' as const }];
   if (!shown) return <View style={style} />;
-  const image = <Image source={{ uri: shown }} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} resizeMode="cover" />;
+  const image = <PhotoImage source={shown} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy={Platform.OS === 'web' ? 'disk' : 'none'} onError={display.failRemote} />;
   if (!onOpen) return <View style={frame}>{image}</View>;
   return (
     <Pressable
@@ -1006,7 +980,7 @@ function MediaImage({ uri, style, onOpen }: { uri: string; style: StyleProp<Imag
       }}
     >
       {image}
-      <Text style={styles.enlarge}>Enlarge</Text>
+      {enlarge ? <Text style={styles.enlarge}>Enlarge</Text> : null}
     </Pressable>
   );
 }
