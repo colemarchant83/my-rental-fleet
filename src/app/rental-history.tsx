@@ -225,7 +225,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
       {rental.checkin && clocksDisagree(rental.checkin.savedAt, rental.checkin.serverSavedAt) ? <Text style={styles.mismatch}>Phone time does not match the server. Inspection may have been done offline.</Text> : null}
       {rental.sync !== 'synced' ? (
         <Text style={styles.waiting}>
-          {rental.syncError && !/expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document/i.test(rental.syncError)
+          {rental.syncError && !/expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|does not exist|uploadAsync|no such file/i.test(rental.syncError)
             ? rental.syncError
             : 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. If this was done offline, the upload happens when the internet connection is back.'}
         </Text>

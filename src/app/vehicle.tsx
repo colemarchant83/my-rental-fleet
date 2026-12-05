@@ -420,7 +420,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
                   <Text style={styles.folderStatus}>{rentalIsReturned(rental) ? 'Returned' : 'Out'}</Text>
                 </View>
                 <Text style={styles.link}>Details</Text>
-                {rental.sync !== 'synced' ? <Text style={styles.waiting} numberOfLines={2}>{rental.syncError && !/expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document/i.test(rental.syncError) ? rental.syncError : 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. If this was done offline, the upload happens when the internet connection is back.'}</Text> : null}
+                {rental.sync !== 'synced' ? <Text style={styles.waiting} numberOfLines={2}>{rental.syncError && !/expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|does not exist|uploadAsync|no such file/i.test(rental.syncError) ? rental.syncError : 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. If this was done offline, the upload happens when the internet connection is back.'}</Text> : null}
               </View>
             </Pressable>
           ))}

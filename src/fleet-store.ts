@@ -1,10 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { AppState, Platform } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import { addDoc, collection, deleteDoc, deleteField, doc, getDoc, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, serverTimestamp, startAfter, updateDoc, where, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { currentOwnerId } from './account';
-import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, persistMedia, remoteMediaLoads } from './media';
+import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, persistMedia, remoteMediaLoads, resolveStoredUri } from './media';
 import { beginUpload, deleteStoredObject } from './r2';
 import { reportProblem } from './problem-report';
 import { ONE_YEAR_MS, rentalPastOneYear } from './retention';
@@ -763,24 +764,36 @@ export async function rememberCover(vehicleId: string, sourceUri: string) {
 }
 
 function readableSyncError(error?: string) {
-  if (!error || /expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|unavailable|no document to update/i.test(error)) return '';
+  if (!error || /expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|unavailable|no document to update|does not exist|uploadAsync|no such file/i.test(error)) return '';
   if (/abort|did not finish/i.test(error)) return 'The video is still on this phone. Leave this screen open while it uploads.';
   return error;
 }
 
 let lastUploadError = '';
 
+async function localFileReady(uri?: string) {
+  const path = resolveStoredUri(uri);
+  if (!path || path.startsWith('http') || path.startsWith('idb:') || path.startsWith('blob:') || path.startsWith('data:')) return path || '';
+  const info = await FileSystem.getInfoAsync(path).catch(() => null);
+  return info?.exists ? path : '';
+}
+
 async function uploadRef(ref: PhotoRef, folder: string, receivedAt?: string) {
   if (ref.remoteUrl) return ref;
+  const localUri = await localFileReady(ref.localUri);
+  if (!localUri) {
+    lastUploadError = 'A photo from this inspection is no longer on this phone, so it could not be uploaded.';
+    return ref;
+  }
   try {
-    const remoteUrl = await beginUpload(ref.localUri, `${folder}/${ref.id}.jpg`, contentTypeFor(ref.localUri));
-    return { ...ref, remoteUrl, serverAddedAt: ref.serverAddedAt || receivedAt };
+    const remoteUrl = await beginUpload(localUri, `${folder}/${ref.id}.jpg`, contentTypeFor(localUri));
+    return { ...ref, localUri, remoteUrl, serverAddedAt: ref.serverAddedAt || receivedAt };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Upload failed';
     lastUploadError = /Could not read the saved photo/i.test(message)
       ? 'A photo is still on this phone. It will be sent again. Nothing was deleted.'
       : message;
-    return ref;
+    return { ...ref, localUri };
   }
 }
 
@@ -828,26 +841,32 @@ async function uploadSide(side: InspectionSide, folder: string, onStep?: (side: 
   let videoServerAddedAt = side.videoServerAddedAt;
   let videoOverLimit = side.videoOverLimit;
   if (videoUri && !videoUrl && !videoOverLimit) {
-    const bytes = await mediaByteSize(videoUri);
-    if (bytes > VIDEO_LIMIT) {
-      videoOverLimit = true;
-      lastUploadError = 'A video is over 100 MB, so that video stays on this phone and was not uploaded.';
-      void noteLargeVideo(bytes, folder);
+    const ready = await localFileReady(videoUri);
+    if (!ready) {
+      lastUploadError = 'A video from this inspection is no longer on this phone, so it could not be uploaded.';
     } else {
-      try {
-        videoUrl = await beginUpload(videoUri, `${folder}/walkaround.mp4`, 'video/mp4');
-        videoServerAddedAt = side.videoServerAddedAt || receivedAt;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Upload failed';
-        lastUploadError = /Could not read the saved photo/i.test(message)
-          ? 'A video is still on this phone. It will be sent again. Nothing was deleted.'
-          : message;
-        if (/413/.test(message)) {
-          videoOverLimit = true;
-          lastUploadError = 'A video is over 100 MB, so that video stays on this phone and was not uploaded.';
-          void noteLargeVideo(bytes, folder);
+      videoUri = ready;
+      const bytes = await mediaByteSize(videoUri);
+      if (bytes > VIDEO_LIMIT) {
+        videoOverLimit = true;
+        lastUploadError = 'A video is over 100 MB, so that video stays on this phone and was not uploaded.';
+        void noteLargeVideo(bytes, folder);
+      } else {
+        try {
+          videoUrl = await beginUpload(videoUri, `${folder}/walkaround.mp4`, 'video/mp4');
+          videoServerAddedAt = side.videoServerAddedAt || receivedAt;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Upload failed';
+          lastUploadError = /Could not read the saved photo|does not exist|uploadAsync/i.test(message)
+            ? 'A video is still on this phone. It will be sent again. Nothing was deleted.'
+            : message;
+          if (/413/.test(message)) {
+            videoOverLimit = true;
+            lastUploadError = 'A video is over 100 MB, so that video stays on this phone and was not uploaded.';
+            void noteLargeVideo(bytes, folder);
+          }
+          videoUrl = undefined;
         }
-        videoUrl = undefined;
       }
     }
   } else if (videoOverLimit) {
