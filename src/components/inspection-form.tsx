@@ -4,7 +4,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
-import { Image as PhotoImage } from 'expo-image';
+import { Image as PhotoImage, type ImageRef } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { SPOTS, emptySide, formatDay, formatStamp, keepPhoto, keepVideo, returnFuelIsLower, type InspectionSide, type SpotId } from '../fleet-store';
 import { ZoomModal } from './zoom-modal';
@@ -14,24 +14,35 @@ import { flattenIfFragmented, looksFragmented, remoteLooksFragmented } from '../
 import { beginUpload } from '../r2';
 import { theme } from '../theme';
 
-let iosPaintActive = 0;
-const iosPaintWaiters: (() => void)[] = [];
+let smallActive = 0;
+const smallWait: (() => void)[] = [];
+const gridPhotos = new Map<string, ImageRef>();
+const gridLoading = new Map<string, Promise<ImageRef>>();
 
-function takeIosPaintSlot(): Promise<() => void> {
-  return new Promise((resolve) => {
+function loadGridPhoto(uri: string): Promise<ImageRef> {
+  const known = gridPhotos.get(uri);
+  if (known) return Promise.resolve(known);
+  const pending = gridLoading.get(uri);
+  if (pending) return pending;
+  const promise = new Promise<ImageRef>((resolve, reject) => {
     const start = () => {
-      iosPaintActive += 1;
-      let released = false;
-      resolve(() => {
-        if (released) return;
-        released = true;
-        iosPaintActive -= 1;
-        iosPaintWaiters.shift()?.();
-      });
+      smallActive += 1;
+      PhotoImage.loadAsync(uri, { maxWidth: 720, maxHeight: 720 })
+        .then((ref) => {
+          gridPhotos.set(uri, ref);
+          resolve(ref);
+        }, reject)
+        .finally(() => {
+          smallActive -= 1;
+          gridLoading.delete(uri);
+          smallWait.shift()?.();
+        });
     };
-    if (iosPaintActive < 6) start();
-    else iosPaintWaiters.push(start);
+    if (smallActive < 8) start();
+    else smallWait.push(start);
   });
+  gridLoading.set(uri, promise);
+  return promise;
 }
 
 const FUEL = ['Not recorded', 'Empty', '1/4 tank', '1/2 tank', '3/4 tank', 'Full'];
@@ -263,19 +274,12 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
 
   return (
     <View>
-      <Text style={styles.intro}>
-        {isOut
-          ? 'Walk around the machine and record its condition before it goes out.'
-          : 'Record the machine as it comes back. Checkout photos stay beside these so you can compare them.'}
-      </Text>
-      <View style={styles.warnBox}>
-        <Text style={styles.warnText}>If you close the app or the phone dies, this inspection stays here. Tap Save when it is finished. Cancel inspection if you do not want to keep it.</Text>
-      </View>
-      <Pressable style={styles.save} onPress={onSave} disabled={saving}>
+      <Pressable style={({ pressed }) => [styles.save, pressed && styles.savePressed]} onPress={onSave} disabled={saving}>
         <Text style={styles.saveText}>
           {saving ? 'Saving...' : isOut ? 'Save & send out on rent' : 'Save & mark returned'}
         </Text>
       </Pressable>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <Text style={styles.label}>Renter Name</Text>
       <TextInput
@@ -438,7 +442,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
           <VideoPreview uri={checkout.videoUri || checkout.videoUrl} />
         </View>
       ) : null}
-      <Text style={styles.help}>Record a slow lap in the app. It is saved at 1080p, 30 fps. Videos already on the phone cannot be added.</Text>
+      <Text style={styles.help}>Videos over 100 MB will not upload to the server. The copy stays on this phone.</Text>
       <Pressable style={styles.videoBtn} onPress={() => { primeWalkaroundCamera(); setVideoOpen(true); }}>
         <Text style={styles.videoBtnText}>{side.videoUri ? 'Replace Walk-around Video' : 'Record Walk-around Video'}</Text>
       </Pressable>
@@ -458,10 +462,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       {photoError ? <Text style={styles.error}>{photoError}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Text style={styles.help}>The save time is stamped automatically, along with each photo, video, and note.</Text>
-      <View style={styles.warnBox}>
-        <Text style={styles.warnText}>If you close the app or the phone dies, this inspection stays here. Tap Save when it is finished. Cancel inspection if you do not want to keep it.</Text>
-      </View>
-      <Pressable style={styles.save} onPress={onSave} disabled={saving}>
+      <Pressable style={({ pressed }) => [styles.save, pressed && styles.savePressed]} onPress={onSave} disabled={saving}>
         <Text style={styles.saveText}>
           {saving ? 'Saving...' : isOut ? 'Save & send out on rent' : 'Save & mark returned'}
         </Text>
@@ -984,44 +985,41 @@ function MediaImage({ uri, remoteUrl, style, onOpen, enlarge = true }: { uri: st
   const remote = uri.startsWith('http') ? uri : remoteUrl;
   const display = useDisplayUri(local, remote?.startsWith('http') ? remote : undefined);
   const shown = display.uri || (Platform.OS === 'web' ? uri : local && !local.startsWith('idb:') ? local : '');
-  const [paint, setPaint] = useState(Platform.OS !== 'ios');
-  const releaseRef = useRef<(() => void) | null>(null);
+  const localFile = !!shown && !shown.startsWith('http') && !shown.startsWith('blob:') && !shown.startsWith('data:') && !shown.startsWith('idb:');
+  const [grid, setGrid] = useState<ImageRef | null>(() => (Platform.OS === 'ios' && localFile ? gridPhotos.get(shown) ?? null : null));
+  const [gridFailed, setGridFailed] = useState(false);
   useEffect(() => {
-    if (Platform.OS !== 'ios' || !shown) return;
+    if (Platform.OS !== 'ios' || !localFile) return;
+    const known = gridPhotos.get(shown);
+    if (known) {
+      setGrid(known);
+      setGridFailed(false);
+      return;
+    }
     let live = true;
-    void takeIosPaintSlot().then((release) => {
-      if (!live) {
-        release();
-        return;
-      }
-      releaseRef.current = release;
-      setPaint(true);
+    setGrid(null);
+    setGridFailed(false);
+    void loadGridPhoto(shown).then((ref) => {
+      if (live) setGrid(ref);
+    }).catch(() => {
+      if (live) setGridFailed(true);
     });
     return () => {
       live = false;
-      releaseRef.current?.();
-      releaseRef.current = null;
     };
-  }, [shown]);
+  }, [localFile, shown]);
   const frame = [style, { overflow: 'hidden' as const, position: 'relative' as const }];
-  if (!shown || !paint) return <View style={style} />;
-  const finishPaint = () => {
-    releaseRef.current?.();
-    releaseRef.current = null;
-  };
+  const source = Platform.OS === 'ios' && localFile && !gridFailed ? grid : shown;
+  if (!source) return <View style={style} />;
   const image = (
     <PhotoImage
-      source={shown}
+      source={source}
       style={StyleSheet.absoluteFill}
       contentFit="cover"
       allowDownscaling
-      cachePolicy={shown.startsWith('http') ? 'memory-disk' : Platform.OS === 'ios' ? 'memory' : 'disk'}
+      cachePolicy={typeof source === 'string' && source.startsWith('http') ? 'memory-disk' : Platform.OS === 'ios' ? 'memory' : 'disk'}
       transition={0}
-      onLoad={finishPaint}
-      onError={() => {
-        finishPaint();
-        display.failRemote();
-      }}
+      onError={display.failRemote}
     />
   );
   if (!onOpen) return <View style={frame}>{image}</View>;
@@ -1029,8 +1027,8 @@ function MediaImage({ uri, remoteUrl, style, onOpen, enlarge = true }: { uri: st
     <Pressable
       style={frame}
       onPress={() => {
-        const localFile = display.uri && !display.uri.startsWith('http') ? display.uri : local && !local.startsWith('idb:') ? local : '';
-        const open = localFile || shown;
+        const localOpen = display.uri && !display.uri.startsWith('http') ? display.uri : local && !local.startsWith('idb:') ? local : '';
+        const open = localOpen || shown;
         if (!uri.startsWith('idb:')) {
           onOpen(open);
           return;
@@ -1141,6 +1139,7 @@ const styles = StyleSheet.create({
   videoBtnText: { color: theme.ink, fontWeight: '800', fontSize: 16 },
   error: { color: theme.danger, marginTop: 14, fontWeight: '600' },
   save: { backgroundColor: theme.action, borderRadius: 14, paddingVertical: 16, alignItems: 'center', marginTop: 18 },
+  savePressed: { opacity: 0.55 },
   saveText: { color: theme.ink, fontWeight: '800', fontSize: 16 },
   cancelInspection: { alignItems: 'center', marginTop: 14, paddingVertical: 8 },
   cancelInspectionText: { color: theme.danger, fontWeight: '700', fontSize: 15 },

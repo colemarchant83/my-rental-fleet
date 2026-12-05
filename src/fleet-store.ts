@@ -194,12 +194,18 @@ export function clocksDisagree(phone?: string, server?: string) {
   return Math.abs(left - right) > 5 * 60 * 1000;
 }
 
+async function knownOnline() {
+  if (Platform.OS === 'web') return typeof navigator === 'undefined' || navigator.onLine !== false;
+  const state = await Promise.race([
+    NetInfo.fetch().catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 700)),
+  ]);
+  if (!state || state.isConnected === false || state.isInternetReachable === false) return false;
+  return state.isConnected === true;
+}
+
 async function serverNow() {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return undefined;
-  if (Platform.OS !== 'web') {
-    const state = await NetInfo.fetch().catch(() => null);
-    if (state?.isConnected === false || state?.isInternetReachable === false) return undefined;
-  }
+  if (!(await knownOnline())) return undefined;
   try {
     return await Promise.race([
       (async () => {
@@ -1379,14 +1385,18 @@ export async function markVehiclesOutForRentals(openRentals: LocalRental[]) {
     return { ...vehicle, status: 'Out on rent', renterName: rental.renterName };
   });
   if (changed) await saveCachedVehicles(next);
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  void pushVehicleOut(byVehicle, saved);
+}
+
+async function pushVehicleOut(byVehicle: Map<string, LocalRental>, saved: CachedVehicle[]) {
+  if (!(await knownOnline())) return;
   for (const [vehicleId, rental] of byVehicle) {
     const vehicle = saved.find((item) => item.id === vehicleId);
     if (vehicle && isOutStatus(vehicle.status) && vehicle.renterName === rental.renterName) continue;
-    await updateDoc(doc(db, 'vehicles', vehicleId), {
+    await orTimeout(updateDoc(doc(db, 'vehicles', vehicleId), {
       status: 'Out on rent',
       renterName: rental.renterName,
-    }).catch(() => undefined);
+    }), 8000).catch(() => undefined);
   }
 }
 

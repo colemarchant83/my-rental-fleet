@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import { collection, deleteField, doc, getDoc, getDocs, increment, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from './firebase';
 import { currentOwnerId } from './account';
@@ -23,9 +25,30 @@ function accountFrom(data: Record<string, unknown> | undefined): PlanAccount {
   };
 }
 
+const PLAN_OVER_KEY = 'mrf-plan-over';
+
+async function cachedOverPlan() {
+  return (await AsyncStorage.getItem(PLAN_OVER_KEY).catch(() => null)) === '1';
+}
+
 export async function fleetOverPlan() {
   const uid = currentOwnerId();
   if (!uid) return false;
+  const state = await NetInfo.fetch().catch(() => null);
+  if (!state || state.isConnected === false) return cachedOverPlan();
+  try {
+    const over = await Promise.race([
+      readFleetOverPlan(uid),
+      new Promise<boolean>((_, reject) => setTimeout(() => reject(new Error('plan-check-timeout')), 2500)),
+    ]);
+    await AsyncStorage.setItem(PLAN_OVER_KEY, over ? '1' : '0').catch(() => undefined);
+    return over;
+  } catch {
+    return cachedOverPlan();
+  }
+}
+
+async function readFleetOverPlan(uid: string) {
   const snap = await getDoc(doc(db, 'accounts', uid));
   const plan = accountFrom(snap.data());
   if (!plan.limit || !plan.hold) return false;

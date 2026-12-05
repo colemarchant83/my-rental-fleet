@@ -349,14 +349,17 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
         style={styles.save}
         onPress={() => {
           if (!out) {
+            const start = () => {
+              setReturnNote('');
+              router.push({ pathname: '/inspection', params: { vehicleId: id, type: 'checkout' } });
+            };
             void fleetOverPlan().then((over) => {
               if (over) {
                 setReturnNote('Your smaller plan started before the extra machines were deleted. New rentals are stopped. You can still open old cards, save any you need, and check in a machine that is already out. Delete the extra machines to start new rentals again. Deleting erases that machine\'s cards, photos, and video.');
                 return;
               }
-              setReturnNote('');
-              router.push({ pathname: '/inspection', params: { vehicleId: id, type: 'checkout' } });
-            });
+              start();
+            }, start);
             return;
           }
           if (!id) return;
@@ -410,7 +413,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
               </View>
               <View style={[styles.folderBody, !rentalIsReturned(rental) && styles.folderBodyOpen]}>
                 <View style={styles.folderMeta}>
-                  <Text style={styles.specs}>
+                  <Text style={styles.folderDates} numberOfLines={2}>
                     Out {formatDay(rental.checkout?.date)}
                     {rental.checkin ? ` · Back ${formatDay(rental.checkin.date)}` : ''}
                   </Text>
@@ -503,8 +506,9 @@ const styles = StyleSheet.create({
   unsavedLabel: { color: theme.danger, fontWeight: '800', fontSize: 13 },
   folderBody: { backgroundColor: '#d5c7b0', borderWidth: 1, borderColor: '#b5a588', borderTopRightRadius: 16, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, padding: 14 },
   folderBodyOpen: { backgroundColor: '#d3ebc4', borderColor: '#5d8648' },
-  folderMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  folderStatus: { color: theme.ink, fontWeight: '800', fontSize: 12 },
+  folderMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  folderDates: { flex: 1, flexShrink: 1, color: theme.muted, lineHeight: 20 },
+  folderStatus: { flexShrink: 0, color: theme.ink, fontWeight: '800', fontSize: 13, marginTop: 2 },
   more: { borderWidth: 1, borderColor: theme.line, borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 12, backgroundColor: theme.card },
   link: { color: theme.accent, fontWeight: '700', marginTop: 8, textAlign: 'right' },
   waiting: { color: theme.rent, marginTop: 6, fontSize: 13 },
