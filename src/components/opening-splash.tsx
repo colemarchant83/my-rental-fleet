@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useFrameCallback, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { Image } from 'expo-image';
+import * as SplashScreen from 'expo-splash-screen';
 import { theme } from '../theme';
 
 const STAGE = 1080;
@@ -210,7 +211,13 @@ function NativeOpening({ onDone }: { onDone: () => void }) {
   });
 
   return (
-    <Animated.View pointerEvents="auto" style={[StyleSheet.absoluteFill, { zIndex: 1000, backgroundColor: theme.bg }, overlay]}>
+    <Animated.View
+      pointerEvents="auto"
+      onLayout={() => {
+        if (Platform.OS === 'ios') void SplashScreen.hideAsync();
+      }}
+      style={[StyleSheet.absoluteFill, { zIndex: 1000, backgroundColor: theme.bg }, overlay]}
+    >
       <View style={{ position: 'absolute', left: (width - stage) / 2, top: (height - stage) / 2, width: stage, height: stage }}>
         {STARTS.map((_, index) => (
           <NativeTile key={index} index={index} clock={clock} stage={stage} />

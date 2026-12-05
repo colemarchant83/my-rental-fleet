@@ -14,6 +14,11 @@ import { syncAll, watchConnection, watchRemoteRentals } from '../fleet-store';
 import { OfflineWall } from '../components/offline-gate';
 import { OpeningSplash } from '../components/opening-splash';
 import { theme } from '../theme';
+import * as SplashScreen from 'expo-splash-screen';
+
+if (Platform.OS === 'ios') {
+  SplashScreen.preventAutoHideAsync().catch(() => undefined);
+}
 
 function ScreenHeader() {
   const insets = useSafeAreaInsets();
