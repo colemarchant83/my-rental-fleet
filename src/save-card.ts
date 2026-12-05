@@ -191,7 +191,9 @@ function sideBlock(title: string, side: InspectionSide | undefined, shown: Map<s
     <p>${esc(side.serverSavedAt ? `Server time ${formatStamp(side.serverSavedAt)}` : '')}</p>
     ${clocksDisagree(side.savedAt, side.serverSavedAt) ? '<p class="warn">Phone time does not match the server. Inspection may have been done offline.</p>' : ''}
     <ul>${readings.map(([label, value]) => `<li${lowFuel && label === 'Fuel' ? ' class="warn"' : ''}>${esc(label)}: ${esc(value)}</li>`).join('')}</ul>
-    ${video?.startsWith('data:') ? `<video controls playsinline src="${video}"></video>` : videoName ? `<p>The walk-around video is the file named ${esc(videoName)}, next to this card.</p>` : ''}
+    ${video?.startsWith('data:video') || (video?.startsWith('data:') && !video.startsWith('data:image')) ? `<video controls playsinline src="${video}"></video>` : ''}
+    ${video?.startsWith('data:image') ? `<img src="${video}" alt="Walk-around video">` : ''}
+    ${videoName ? `<p>The walk-around video is the file named ${esc(videoName)}, next to this card. Open that file to play it.</p>` : ''}
     ${video ? clockLines(side.videoAddedAt, side.videoServerAddedAt, serverFallback, side.videoSha256?.slice(0, 8)) : ''}
     ${side.notes ? `<p>Notes · ${esc(formatStamp(side.notesAt))}<br>${esc(side.notes)}</p>` : ''}
     ${spots}
