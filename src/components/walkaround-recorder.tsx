@@ -6,6 +6,9 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { theme } from '../theme';
 import { flattenIfFragmented } from '../fix-video';
 
+const VIDEO_CAP = 99_000_000;
+const VIDEO_CAP_NOTE = 'Recording stops automatically at 100 MB.';
+
 type Props = {
   visible: boolean;
   onClose: () => void;
@@ -91,11 +94,16 @@ function WebRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     setError('');
     setSeconds(0);
     setRecording(true);
-    void session.current.start(() => {
-      setRecording(false);
-      setSaving(false);
-      setError('The camera stopped while the signal was changing. This video was not saved. Record it again.');
-    }).catch(() => {
+    void session.current.start(
+      () => {
+        setRecording(false);
+        setSaving(false);
+        setError('The camera stopped while the signal was changing. This video was not saved. Record it again.');
+      },
+      () => {
+        void finish();
+      },
+    ).catch(() => {
       setRecording(false);
       setError('Recording could not start. Try again.');
     });
@@ -139,6 +147,7 @@ function WebRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
         {saving ? null : (
           <View style={styles.controls}>
             {!saving && recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
+            {!saving ? <Text style={styles.note}>{VIDEO_CAP_NOTE}</Text> : null}
             {!saving && error ? <Text style={styles.error}>{error}</Text> : null}
             {recording ? (
               <Pressable style={styles.stop} onPress={() => void finish()}>
@@ -167,7 +176,7 @@ function WebRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
 
 type WebSession = {
   preview: MediaStream;
-  start: (onInterrupted: (message: string) => void) => Promise<void>;
+  start: (onInterrupted: (message: string) => void, onSizeLimit: () => void) => Promise<void>;
   finish: () => Promise<string>;
   stop: () => void;
 };
@@ -196,8 +205,11 @@ async function openWebCamera(): Promise<WebSession> {
   let interrupted = false;
   let watch = 0;
 
+  let sizeWatch = 0;
+
   const stop = () => {
     window.clearInterval(watch);
+    window.clearInterval(sizeWatch);
     capped.stop();
     if (recorder && recorder.state === 'recording') recorder.stop();
     stream.getTracks().forEach((item) => item.stop());
@@ -205,11 +217,12 @@ async function openWebCamera(): Promise<WebSession> {
 
   return {
     preview: stream,
-    start: async (onInterrupted) => {
+    start: async (onInterrupted, onSizeLimit) => {
       chunks = [];
       stopping = false;
       interrupted = false;
       window.clearInterval(watch);
+      window.clearInterval(sizeWatch);
       const output = await capped.ready;
       const mime = [
         'video/mp4;codecs=avc1',
@@ -221,14 +234,25 @@ async function openWebCamera(): Promise<WebSession> {
       const options: MediaRecorderOptions = { videoBitsPerSecond: 4_000_000 };
       if (mime) options.mimeType = mime;
       recorder = new MediaRecorder(output, options);
+      let bytes = 0;
+      let hitLimit = false;
       recorder.ondataavailable = (event) => {
-        if (event.data.size) chunks.push(event.data);
+        if (event.data.size) {
+          chunks.push(event.data);
+          bytes += event.data.size;
+        }
+        if (!hitLimit && !stopping && !interrupted && bytes >= VIDEO_CAP) {
+          hitLimit = true;
+          window.clearInterval(sizeWatch);
+          onSizeLimit();
+        }
       };
       const cutOff = () => {
         if (stopping || interrupted) return;
         interrupted = true;
         stopping = true;
         window.clearInterval(watch);
+        window.clearInterval(sizeWatch);
         onInterrupted('The camera stopped while the signal was changing. This video was not saved. Record it again.');
         if (recorder && recorder.state === 'recording') recorder.stop();
       };
@@ -241,6 +265,15 @@ async function openWebCamera(): Promise<WebSession> {
       watch = window.setInterval(() => {
         if (capped.stalled()) cutOff();
       }, 1000);
+      sizeWatch = window.setInterval(() => {
+        if (recorder && recorder.state === 'recording') {
+          try {
+            recorder.requestData();
+          } catch {
+            // The browser reports the size on its own when recording stops.
+          }
+        }
+      }, 1000);
       // One finished file when they press stop. A one-second slice leaves a file with no ending, which the iPhone plays as a live broadcast.
       recorder.start();
     },
@@ -252,6 +285,7 @@ async function openWebCamera(): Promise<WebSession> {
         }
         stopping = true;
         window.clearInterval(watch);
+        window.clearInterval(sizeWatch);
         recorder.onstop = () => {
           const raw = new Blob(chunks, { type: recorder?.mimeType || 'video/mp4' });
           if (interrupted || !raw.size) {
@@ -459,7 +493,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     setSeconds(0);
     setRecording(true);
     void camera.current
-      .recordAsync(Platform.OS === 'ios' ? { maxFileSize: 98_000_000 } : undefined)
+      .recordAsync({ maxFileSize: VIDEO_CAP })
       .then(async (result) => {
         if (!result?.uri) throw new Error('empty');
         setSaving(true);
@@ -484,6 +518,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
         <StableCamera cameraRef={camera} onReady={markReady} />
         <View style={styles.controls}>
           {recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
+          <Text style={styles.note}>{VIDEO_CAP_NOTE}</Text>
           {error ? <Text style={styles.error}>{error}</Text> : null}
           {recording ? (
             <Pressable style={styles.stop} onPress={() => camera.current?.stopRecording()} disabled={saving}>
@@ -534,7 +569,7 @@ function formatClock(total: number) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#000', justifyContent: 'flex-end' },
   preview: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  note: { color: '#fff', textAlign: 'center', marginBottom: 8, fontWeight: '700' },
+  note: { color: '#fff', textAlign: 'center', marginHorizontal: 24, marginBottom: 8, fontSize: 15, fontWeight: '700', lineHeight: 20 },
   timer: { color: '#fff', textAlign: 'center', fontSize: 28, fontWeight: '800', marginBottom: 8 },
   error: { color: '#fff', textAlign: 'center', marginHorizontal: 20, marginBottom: 14, fontSize: 18, fontWeight: '700', lineHeight: 24 },
   controls: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingBottom: 36, gap: 16 },

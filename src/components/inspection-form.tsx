@@ -395,7 +395,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
           <VideoPreview uri={checkout.videoUri || checkout.videoUrl} />
         </View>
       ) : null}
-      <Text style={styles.help}>Videos over 100 MB will not upload to the server. The copy stays on this phone.</Text>
+      <Text style={styles.help}>Recording stops automatically at 100 MB so the video can be uploaded.</Text>
       <Pressable style={styles.videoBtn} onPress={() => { primeWalkaroundCamera(); setVideoOpen(true); }}>
         <Text style={styles.videoBtnText}>{side.videoUri ? 'Replace Walk-around Video' : 'Record Walk-around Video'}</Text>
       </Pressable>
