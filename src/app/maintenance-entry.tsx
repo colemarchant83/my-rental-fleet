@@ -5,13 +5,19 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { clocksDisagree, formatDay, formatStamp, keepPhoto, loadCachedVehicles, todayIso, type CachedVehicle, type PhotoRef } from '../fleet-store';
 import { deleteMaintenance, loadMaintenanceRecord, saveMaintenance } from '../maintenance-store';
-import { buildMaintenanceCard, deliverRentalFile, downloadInBrowser } from '../save-card';
-import { maintenanceReadyToShare, publishMaintenanceShare } from '../share-link';
+import { buildMaintenanceCard, deliverRentalFile, downloadInBrowser, saveMaintenanceOnPhone } from '../save-card';
+import { handOffShareLink, maintenanceReadyToShare, publishMaintenanceShare } from '../share-link';
 import { deleteStoredFile, useDisplayUri } from '../media';
 import { deleteStoredObject } from '../r2';
 import { ZoomModal } from '../components/zoom-modal';
 import { OfflineGate } from '../components/offline-gate';
 import { theme } from '../theme';
+
+function cancelled(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: string }).code ?? '';
+  return error.name === 'AbortError' || code === 'ERR_CANCELED' || /cancel/i.test(error.message);
+}
 
 export default function MaintenanceEntryScreen() {
   const router = useRouter();
@@ -249,6 +255,21 @@ export default function MaintenanceEntryScreen() {
               setFileSaving(true);
               setFileReady(false);
               setFileNote('');
+              if (Platform.OS !== 'web') {
+                void saveMaintenanceOnPhone(
+                  { work, date, notes, notesAt, miles, hours, cost, savedAt, serverSavedAt, photos },
+                  vehicle ? { nickname: vehicle.nickname, yearMakeModel: vehicle.yearMakeModel, vin: vehicle.vin } : undefined,
+                )
+                  .then(({ missing }) => {
+                    setFileNote(missing.length ? 'Some photos could not be included because they are not on this phone right now.' : 'Saved to the folder you picked.');
+                  })
+                  .catch((err: unknown) => {
+                    if (cancelled(err)) return;
+                    setFileNote(err instanceof Error ? err.message : 'Could not save this card.');
+                  })
+                  .finally(() => setFileSaving(false));
+                return;
+              }
               void buildMaintenanceCard(
                 { work, date, notes, notesAt, miles, hours, cost, savedAt, serverSavedAt, photos },
                 vehicle ? { nickname: vehicle.nickname, yearMakeModel: vehicle.yearMakeModel, vin: vehicle.vin } : undefined,
@@ -280,6 +301,7 @@ export default function MaintenanceEntryScreen() {
                 vehicle ? { nickname: vehicle.nickname, yearMakeModel: vehicle.yearMakeModel, vin: vehicle.vin } : undefined,
               )
                 .then(async (url) => {
+                  if (await handOffShareLink(url, `${work.trim() || 'Maintenance'} record`, 'Open this link to view the maintenance record and save the photos.')) return;
                   if (desktop && typeof window !== 'undefined') {
                     const subject = encodeURIComponent(`${work.trim() || 'Maintenance'} record`);
                     const body = encodeURIComponent(`Open this link to view the maintenance record and save the photos.\n\n${url}`);

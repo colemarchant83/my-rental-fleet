@@ -1,3 +1,5 @@
+import { Platform, Share } from 'react-native';
+import { Directory, File, Paths } from 'expo-file-system';
 import { SPOTS, type InspectionSide, type LocalRental, type PhotoRef } from './fleet-store';
 import { uploadFile } from './r2';
 
@@ -59,8 +61,36 @@ export function cardReadyToShare(rental: LocalRental) {
   });
 }
 
+function shareToken() {
+  const time = Date.now().toString(16);
+  const first = Math.random().toString(16).slice(2);
+  const second = Math.random().toString(16).slice(2);
+  return `${time}${first}${second}`.replace(/[^a-z0-9]/g, '').slice(0, 32);
+}
+
+async function uploadShare(token: string, payload: SharedCard | SharedMaintenance) {
+  const body = JSON.stringify(payload);
+  if (Platform.OS === 'web') {
+    const file = new globalThis.File([body], 'card.json', { type: 'application/json' });
+    const localUrl = URL.createObjectURL(file);
+    try {
+      await uploadFile(localUrl, `shares/${token}.json`, 'application/json');
+    } finally {
+      URL.revokeObjectURL(localUrl);
+    }
+    return;
+  }
+  const dir = new Directory(Paths.cache, 'share-links');
+  if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+  const file = new File(dir, `${token}.json`);
+  if (file.exists) file.delete();
+  file.create();
+  await file.write(body);
+  await uploadFile(file.uri, `shares/${token}.json`, 'application/json');
+}
+
 export async function publishShareLink(rental: LocalRental, machine?: { nickname?: string; yearMakeModel?: string; vin?: string }) {
-  const token = crypto.randomUUID().replace(/-/g, '');
+  const token = shareToken();
   const payload: SharedCard = {
     renterName: rental.renterName,
     machineName: machine?.nickname || machine?.yearMakeModel || 'Machine',
@@ -71,13 +101,7 @@ export async function publishShareLink(rental: LocalRental, machine?: { nickname
     serverReceivedAt: rental.serverReceivedAt,
     status: rental.status,
   };
-  const file = new File([JSON.stringify(payload)], 'card.json', { type: 'application/json' });
-  const localUrl = URL.createObjectURL(file);
-  try {
-    await uploadFile(localUrl, `shares/${token}.json`, 'application/json');
-  } finally {
-    URL.revokeObjectURL(localUrl);
-  }
+  await uploadShare(token, payload);
   return `${APP}/share?id=${token}`;
 }
 
@@ -100,7 +124,7 @@ export async function publishMaintenanceShare(
   },
   machine?: { nickname?: string; yearMakeModel?: string; vin?: string },
 ) {
-  const token = crypto.randomUUID().replace(/-/g, '');
+  const token = shareToken();
   const payload: SharedMaintenance = {
     kind: 'maintenance',
     work: record.work,
@@ -117,16 +141,16 @@ export async function publishMaintenanceShare(
     vin: machine?.vin,
     photos: record.photos.filter((photo) => photo.remoteUrl).map((photo) => ({ ...photo, localUri: '' })),
   };
-  const file = new File([JSON.stringify(payload)], 'card.json', { type: 'application/json' });
-  const localUrl = URL.createObjectURL(file);
-  try {
-    await uploadFile(localUrl, `shares/${token}.json`, 'application/json');
-  } finally {
-    URL.revokeObjectURL(localUrl);
-  }
+  await uploadShare(token, payload);
   return `${APP}/share?id=${token}`;
 }
 
+export async function handOffShareLink(url: string, title: string, text: string) {
+  if (Platform.OS === 'web') return false;
+  if (Platform.OS === 'ios') await Share.share({ title, message: text, url });
+  else await Share.share({ title, message: `${text}\n\n${url}` });
+  return true;
+}
 export async function loadSharedCard(token: string): Promise<SharedCard | SharedMaintenance> {
   const response = await fetch(`${SIGNER}/media/shares/${token}.json`);
   if (!response.ok) throw new Error('This link could not be opened.');

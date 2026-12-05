@@ -8,9 +8,15 @@ import { ZoomModal } from '../components/zoom-modal';
 import { VideoPreview } from '../components/inspection-form';
 import { useDisplayUri, useCardThumb } from '../media';
 import { SPOTS, clocksDisagree, deleteRental, fetchRentalByLocalId, formatDay, formatStamp, loadCachedVehicles, loadRentals, rentalByLocalId, rentalIsReturned, returnFuelIsLower, subscribeFleet, type InspectionSide, type LocalRental } from '../fleet-store';
-import { buildRentalCard, deliverRentalFile } from '../save-card';
-import { cardReadyToShare, publishShareLink } from '../share-link';
+import { buildRentalCard, deliverRentalFile, saveRentalOnPhone } from '../save-card';
+import { cardReadyToShare, handOffShareLink, publishShareLink } from '../share-link';
 import { theme } from '../theme';
+
+function cancelled(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: string }).code ?? '';
+  return error.name === 'AbortError' || code === 'ERR_CANCELED' || /cancel/i.test(error.message);
+}
 
 type CardPace = {
   contentRef: RefObject<View | null>;
@@ -363,6 +369,18 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
           setSaveReady(false);
           setSaveUrl('');
           setSaveNote('');
+          if (Platform.OS !== 'web') {
+            void saveRentalOnPhone(rental)
+              .then(({ missing }) => {
+                setSaveNote(missing.length ? 'Some files could not be included because they are not on this phone right now.' : 'Saved to the folder you picked.');
+              })
+              .catch((error: unknown) => {
+                if (cancelled(error)) return;
+                setSaveNote(error instanceof Error ? error.message : 'Could not save this card.');
+              })
+              .finally(() => setSaving(false));
+            return;
+          }
           void buildRentalCard(rental)
             .then(({ file, missing }) => {
               builtFile.current = file;
@@ -382,6 +400,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
               });
             })
             .catch((error: unknown) => {
+              if (cancelled(error)) return;
               setSaveNote(error instanceof Error ? error.message : 'Could not save this card.');
             })
             .finally(() => setSaving(false));
@@ -408,6 +427,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
               return publishShareLink(rental, machine);
             })
             .then(async (url) => {
+              if (await handOffShareLink(url, `${rental.renterName || 'Rental'} card`, 'Open this link to view the rental card and save the photos and video.')) return;
               if (desktop && typeof window !== 'undefined') {
                 const subject = encodeURIComponent(`${rental.renterName || 'Rental'} card`);
                 const body = encodeURIComponent(`Open this link to view the rental card and save the photos and video.\n\n${url}`);
