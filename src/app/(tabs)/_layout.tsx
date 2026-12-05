@@ -9,10 +9,10 @@ import { theme } from '../../theme';
 
 enableFreeze(false);
 
-function PillLabel({ focused, children }: { focused: boolean; children: string }) {
+function PillLabel({ focused, children, lines = 1 }: { focused: boolean; children: string; lines?: number }) {
   return (
-    <View style={{ backgroundColor: focused ? theme.ink : 'transparent', borderRadius: 16, paddingHorizontal: 8, paddingVertical: 6, maxWidth: '100%' }}>
-      <Text numberOfLines={2} style={{ color: focused ? theme.white : theme.text, fontSize: 13, fontWeight: '800', textAlign: 'center', lineHeight: 16 }}>
+    <View style={{ backgroundColor: focused ? theme.ink : 'transparent', borderRadius: 16, paddingHorizontal: 8, paddingVertical: 6 }}>
+      <Text numberOfLines={lines} style={{ color: focused ? theme.white : theme.text, fontSize: 13, fontWeight: '800', textAlign: 'center', lineHeight: 16 }}>
         {children}
       </Text>
     </View>
@@ -103,6 +103,7 @@ export default function TabLayout() {
         name="maintenance"
         options={{
           title: 'My Rental Fleet',
+          tabBarItemStyle: { flex: 1.35, paddingHorizontal: 0, paddingTop: 2, justifyContent: 'flex-start', alignItems: 'center' },
           tabBarLabel: ({ focused }) => <PillLabel focused={focused}>Maintenance</PillLabel>,
         }}
       />
@@ -110,7 +111,7 @@ export default function TabLayout() {
         name="add"
         options={{
           headerShown: desktop,
-          tabBarLabel: ({ focused }) => <PillLabel focused={focused}>{'Add/Delete\nVehicle'}</PillLabel>,
+          tabBarLabel: ({ focused }) => <PillLabel focused={focused} lines={2}>{'Add/Delete\nVehicle'}</PillLabel>,
         }}
       />
       <Tabs.Screen name="explore" options={{ href: null }} />
