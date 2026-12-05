@@ -7,31 +7,28 @@ const viewFile = path.join(root, 'CameraView.swift');
 if (!fs.existsSync(sessionFile) || !fs.existsSync(viewFile)) process.exit(0);
 
 let session = fs.readFileSync(sessionFile, 'utf8');
-if (!session.includes('AVVideoAverageBitRateKey: 4_000_000')) {
+if (!session.includes('AVOutputSettingsAssistant')) {
+  session = session.replace(/\n  \/\/ Applied while the camera is stopped\.[\s\S]*?\n  func setupMovieFileCapture/, '\n  func setupMovieFileCapture');
   session = session.replace(/\n  \/\/ Applied after the camera is running\.[\s\S]*?\n  func setupMovieFileCapture/, '\n  func setupMovieFileCapture');
   session = session.replace(/\n  \/\/ 4 Mbps matches the website\.[\s\S]*?\n  func setupMovieFileCapture/, '\n  func setupMovieFileCapture');
-  session = session.replace(/\n  \/\/ Applied while the camera is stopped\.[\s\S]*?\n  func setupMovieFileCapture/, '\n  func setupMovieFileCapture');
+  session = session.replace(/\n  \/\/ The connection does not exist until the camera has started once\.[\s\S]*?\n  func setupMovieFileCapture/, '\n  func setupMovieFileCapture');
   const method = `
-  // Applied while the camera is stopped. 4 Mbps matches the website, so a 1080p walk-around lasts about 3 minutes under 100 MB.
+  // The connection does not exist until the camera has started once. Stop it, apply 4 Mbps, then start it again.
   @discardableResult
   func limitMovieBitrate() -> Bool {
     guard let output = videoFileOutput, let connection = output.connection(with: .video) else {
       return false
     }
-    guard output.availableVideoCodecTypes.contains(.h264) else {
+    guard let assistant = AVOutputSettingsAssistant(preset: .preset1920x1080),
+          var settings = assistant.videoSettings else {
       return false
     }
-    output.setOutputSettings(
-      [
-        AVVideoCodecKey: AVVideoCodecType.h264,
-        AVVideoCompressionPropertiesKey: [
-          AVVideoAverageBitRateKey: 4_000_000,
-          AVVideoExpectedSourceFrameRateKey: 30,
-          AVVideoMaxKeyFrameIntervalKey: 30
-        ]
-      ],
-      for: connection
-    )
+    var compression = settings[AVVideoCompressionPropertiesKey] as? [String: Any] ?? [:]
+    compression[AVVideoAverageBitRateKey] = 4_000_000
+    compression[AVVideoExpectedSourceFrameRateKey] = 30
+    compression[AVVideoMaxKeyFrameIntervalKey] = 30
+    settings[AVVideoCompressionPropertiesKey] = compression
+    output.setOutputSettings(settings, for: connection)
     return true
   }
 
@@ -46,13 +43,10 @@ if (!session.includes('AVVideoAverageBitRateKey: 4_000_000')) {
       return
     }
     defer {
-      if delegate.mode == .video {
-        let wasRunning = self.session.isRunning
-        if wasRunning {
-          self.session.stopRunning()
-        }
+      if delegate.mode == .video, self.session.isRunning {
+        self.session.stopRunning()
         _ = self.limitMovieBitrate()
-        if wasRunning {
+        if !self.session.isRunning {
           self.session.startRunning()
         }
       }
@@ -63,32 +57,43 @@ if (!session.includes('AVVideoAverageBitRateKey: 4_000_000')) {
   } else {
     session = session
       .replace(guardNeedle, guardPatched)
-      .replace('  func setupMovieFileCapture(withSessionConfiguration: Bool = true) {', method + '  func setupMovieFileCapture(withSessionConfiguration: Bool = true) {');
+      .replace(
+        '  func setupMovieFileCapture(withSessionConfiguration: Bool = true) {',
+        method + '  func setupMovieFileCapture(withSessionConfiguration: Bool = true) {'
+      );
     fs.writeFileSync(sessionFile, session);
   }
 }
 
 let view = fs.readFileSync(viewFile, 'utf8');
-const already = view.includes('session.stopRunning()') && view.includes('limitMovieBitrate()');
-if (!already) {
+if (!view.includes('usleep(200_000)')) {
   view = view.replace(
-    `      if !self.sessionManager.limitMovieBitrate() {
-        usleep(200_000)
-        _ = self.sessionManager.limitMovieBitrate()
-      }
-      self.sessionManager.updateCameraIsActive()`,
-    ''
-  );
-  const needle = '      self.sessionManager.updateCameraIsActive()\n      DispatchQueue.main.async {';
-  const patched = `      if self.session.isRunning {
+    `      if self.session.isRunning {
         self.session.stopRunning()
       }
       _ = self.sessionManager.limitMovieBitrate()
       self.sessionManager.updateCameraIsActive()
+`,
+    ''
+  );
+  const needle = '      self.sessionManager.updateCameraIsActive()\n      DispatchQueue.main.async {';
+  const patched = `      self.sessionManager.updateCameraIsActive()
+      if self.session.isRunning {
+        self.session.stopRunning()
+      }
+      if !self.sessionManager.limitMovieBitrate() {
+        self.sessionManager.updateCameraIsActive()
+        usleep(200_000)
+        if self.session.isRunning {
+          self.session.stopRunning()
+        }
+        _ = self.sessionManager.limitMovieBitrate()
+      }
+      self.sessionManager.updateCameraIsActive()
       DispatchQueue.main.async {`;
-  if (!view.includes(needle) && !view.includes('limitMovieBitrate()')) {
+  if (!view.includes(needle)) {
     console.warn('iOS video bitrate patch skipped: camera view changed');
-  } else if (view.includes(needle)) {
+  } else {
     fs.writeFileSync(viewFile, view.replace(needle, patched));
   }
 }
