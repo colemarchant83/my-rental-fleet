@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import NetInfo from '@react-native-community/netinfo';
 import { usePathname, useRouter } from 'expo-router';
 import { theme } from '../theme';

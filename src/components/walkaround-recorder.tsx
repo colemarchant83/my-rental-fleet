@@ -1,5 +1,6 @@
 import { createElement, useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { theme } from '../theme';

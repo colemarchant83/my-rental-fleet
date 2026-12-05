@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { clocksDisagree, formatDay, formatStamp, loadCachedVehicles, loadCovers, type CachedVehicle } from '../fleet-store';
 import { loadMaintenance, type MaintenanceRecord } from '../maintenance-store';

@@ -1,5 +1,6 @@
 import { createElement, useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { Image } from 'expo-image';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';

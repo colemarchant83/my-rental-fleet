@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accountError, consumeOpeningAccount, createAccount, emailIsVerified, markOpeningAccount, resetPassword, sendVerificationEmail, signedInEmail, signInAccount, signOutAccount } from '../account';
 import { theme } from '../theme';

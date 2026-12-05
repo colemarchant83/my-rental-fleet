@@ -1,4 +1,5 @@
-import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { enableFreeze } from 'react-native-screens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs, usePathname, useRouter } from 'expo-router';

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { router } from 'expo-router';
 import { signedInEmail, signOutAccount } from '../account';
 import { isOperator } from '../problem-report';
@@ -51,7 +52,7 @@ export function BrandMenu() {
         <Text style={styles.brand}>My Rental Fleet</Text>
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
+        <Pressable feedback={false} style={styles.backdrop} onPress={() => setOpen(false)}>
           <View style={[styles.menu, { top: spot.y, left: spot.x }]}>
             {signedInEmail() ? (
               <View style={styles.account}>

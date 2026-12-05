@@ -1,5 +1,6 @@
 import { createElement, useEffect, useRef, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { useLocalSearchParams } from 'expo-router';
 import { VideoPreview } from '../components/inspection-form';
 import { SPOTS, formatDay, formatStamp, vehicleIdLine, type InspectionSide, type LocalRental } from '../fleet-store';

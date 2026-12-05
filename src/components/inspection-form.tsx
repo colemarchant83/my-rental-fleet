@@ -1,5 +1,6 @@
 import { createElement, useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ImageStyle } from 'react-native';
+import { Modal, Platform, StyleSheet, Text, TextInput, View, type StyleProp, type ImageStyle } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import NetInfo from '@react-native-community/netinfo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Directory, File, Paths } from 'expo-file-system';

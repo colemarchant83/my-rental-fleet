@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, Text } from 'react-native';
+import { Platform, Text } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { useRouter } from 'expo-router';
 import { syncAll } from '../fleet-store';
 import { theme } from '../theme';
