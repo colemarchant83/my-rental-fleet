@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { addDoc, collection, deleteDoc, deleteField, doc, getDoc, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, serverTimestamp, startAfter, updateDoc, where, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { currentOwnerId } from './account';
@@ -1178,6 +1178,16 @@ async function purgeExpiredRentals() {
   if (!failed) await AsyncStorage.setItem('fleet-retention-checked', String(Date.now()));
 }
 
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function retrySyncSoon() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void syncAll();
+  }, 15000);
+}
+
 export async function syncAll() {
   if (syncing) {
     queued = true;
@@ -1193,8 +1203,11 @@ export async function syncAll() {
   try {
     do {
       queued = false;
-      const net = await NetInfo.fetch();
-      if (net.isConnected === false || net.isInternetReachable === false) return;
+      const net = await NetInfo.fetch().catch(() => null);
+      if (!net || net.isConnected === false) {
+        retrySyncSoon();
+        return;
+      }
       await pushCovers();
       await cacheProfilePhotos();
       const rentals = await loadRentals();
@@ -1228,9 +1241,21 @@ export async function syncAll() {
 
 export function watchConnection() {
   const unsub = NetInfo.addEventListener((state) => {
-    if (state.isConnected) void syncAll();
+    if (state.isConnected !== false) void syncAll();
   });
-  if (Platform.OS !== 'web' || typeof document === 'undefined') return unsub;
+  const pulse = setInterval(() => {
+    void syncAll();
+  }, 20000);
+  const active = AppState.addEventListener('change', (next) => {
+    if (next === 'active') void syncAll();
+  });
+  if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    return () => {
+      unsub();
+      clearInterval(pulse);
+      active.remove();
+    };
+  }
   const online = () => void syncAll();
   const visible = () => {
     if (document.visibilityState === 'visible') void syncAll();
@@ -1239,6 +1264,8 @@ export function watchConnection() {
   document.addEventListener('visibilitychange', visible);
   return () => {
     unsub();
+    clearInterval(pulse);
+    active.remove();
     window.removeEventListener('online', online);
     document.removeEventListener('visibilitychange', visible);
   };

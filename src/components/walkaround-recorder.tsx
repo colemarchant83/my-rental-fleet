@@ -1,6 +1,7 @@
 import { createElement, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { theme } from '../theme';
 import { flattenIfFragmented } from '../fix-video';
 
@@ -15,6 +16,13 @@ export function WalkaroundRecorder({ visible, onClose, onRecorded }: Props) {
   return Platform.OS === 'web' ? <WebRecorder onClose={onClose} onRecorded={onRecorded} /> : <NativeRecorder onClose={onClose} onRecorded={onRecorded} />;
 }
 
+function useStayAwake() {
+  useEffect(() => {
+    void activateKeepAwakeAsync('walkaround');
+    return () => deactivateKeepAwake('walkaround');
+  }, []);
+}
+
 function WebRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const session = useRef<WebSession | null>(null);
@@ -24,6 +32,7 @@ function WebRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  useStayAwake();
 
   useEffect(() => {
     let live = true;
@@ -428,6 +437,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  useStayAwake();
 
   useEffect(() => {
     if (cameraPermission && !cameraPermission.granted) void requestCamera();
