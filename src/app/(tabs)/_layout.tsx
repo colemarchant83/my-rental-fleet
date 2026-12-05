@@ -9,12 +9,15 @@ import { theme } from '../../theme';
 
 enableFreeze(false);
 
-function PillLabel({ focused, children, lines = 1 }: { focused: boolean; children: string; lines?: number }) {
+function PillLabel({ focused, children }: { focused: boolean; children: string }) {
+  const lines = children.split('\n');
   return (
-    <View style={{ backgroundColor: focused ? theme.ink : 'transparent', borderRadius: 16, paddingHorizontal: 8, paddingVertical: 6 }}>
-      <Text numberOfLines={lines} style={{ color: focused ? theme.white : theme.text, fontSize: 13, fontWeight: '800', textAlign: 'center', lineHeight: 16 }}>
-        {children}
-      </Text>
+    <View style={{ backgroundColor: focused ? theme.ink : 'transparent', borderRadius: 16, paddingHorizontal: 8, paddingVertical: 4, alignItems: 'center' }}>
+      {lines.map((line) => (
+        <Text key={line} style={{ color: focused ? theme.white : theme.text, fontSize: 13, fontWeight: '800', textAlign: 'center', lineHeight: 16 }}>
+          {line}
+        </Text>
+      ))}
     </View>
   );
 }
@@ -59,7 +62,7 @@ export default function TabLayout() {
   const { width } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 900;
   const safeBottom = Math.max(insets.bottom, 10);
-  const labelSpace = 66;
+  const labelSpace = 74;
 
   return (
     <Tabs
@@ -96,6 +99,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'My Rental Fleet',
+          tabBarItemStyle: { flex: 0.85, paddingHorizontal: 0, paddingTop: 2, justifyContent: 'flex-start', alignItems: 'center' },
           tabBarLabel: ({ focused }) => <PillLabel focused={focused}>Rentals</PillLabel>,
         }}
       />
@@ -103,7 +107,7 @@ export default function TabLayout() {
         name="maintenance"
         options={{
           title: 'My Rental Fleet',
-          tabBarItemStyle: { flex: 1.35, paddingHorizontal: 0, paddingTop: 2, justifyContent: 'flex-start', alignItems: 'center' },
+          tabBarItemStyle: { flex: 1.15, paddingHorizontal: 0, paddingTop: 2, justifyContent: 'flex-start', alignItems: 'center' },
           tabBarLabel: ({ focused }) => <PillLabel focused={focused}>Maintenance</PillLabel>,
         }}
       />
@@ -111,7 +115,8 @@ export default function TabLayout() {
         name="add"
         options={{
           headerShown: desktop,
-          tabBarLabel: ({ focused }) => <PillLabel focused={focused} lines={2}>{'Add/Delete\nVehicle'}</PillLabel>,
+          tabBarItemStyle: { flex: 1.25, paddingHorizontal: 0, paddingTop: 2, justifyContent: 'flex-start', alignItems: 'center' },
+          tabBarLabel: ({ focused }) => <PillLabel focused={focused}>{'Add/Delete\nVehicle'}</PillLabel>,
         }}
       />
       <Tabs.Screen name="explore" options={{ href: null }} />
