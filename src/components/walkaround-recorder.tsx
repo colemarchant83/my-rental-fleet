@@ -553,7 +553,7 @@ const StableCamera = memo(function StableCamera({
       style={styles.preview}
       facing="back"
       mode="video"
-      videoQuality="1080p"
+      videoQuality={Platform.OS === 'ios' ? '720p' : '1080p'}
       videoStabilizationMode="off"
       onCameraReady={onReady}
     />

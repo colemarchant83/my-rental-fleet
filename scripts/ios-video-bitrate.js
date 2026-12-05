@@ -19,7 +19,7 @@ if (!session.includes('AVOutputSettingsAssistant')) {
     guard let output = videoFileOutput, let connection = output.connection(with: .video) else {
       return false
     }
-    guard let assistant = AVOutputSettingsAssistant(preset: .preset1920x1080),
+    guard let assistant = AVOutputSettingsAssistant(preset: .preset1280x720),
           var settings = assistant.videoSettings else {
       return false
     }
