@@ -459,7 +459,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     setSeconds(0);
     setRecording(true);
     void camera.current
-      .recordAsync(Platform.OS === 'ios' ? { codec: 'avc1' } : {})
+      .recordAsync()
       .then(async (result) => {
         if (!result?.uri) throw new Error('empty');
         setSaving(true);
@@ -519,7 +519,7 @@ const StableCamera = memo(function StableCamera({
       facing="back"
       mode="video"
       videoQuality="1080p"
-      videoBitrate={4_000_000}
+      videoStabilizationMode="off"
       onCameraReady={onReady}
     />
   );
@@ -537,7 +537,7 @@ const styles = StyleSheet.create({
   note: { color: '#fff', textAlign: 'center', marginBottom: 8, fontWeight: '700' },
   timer: { color: '#fff', textAlign: 'center', fontSize: 28, fontWeight: '800', marginBottom: 8 },
   error: { color: '#fff', textAlign: 'center', marginHorizontal: 20, marginBottom: 14, fontSize: 18, fontWeight: '700', lineHeight: 24 },
-  controls: { alignItems: 'center', paddingBottom: 36, gap: 16 },
+  controls: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingBottom: 36, gap: 16 },
   record: { backgroundColor: theme.danger, borderRadius: 28, paddingVertical: 16, paddingHorizontal: 36 },
   recordText: { color: '#fff', fontWeight: '800', fontSize: 18 },
   dim: { opacity: 0.4 },
