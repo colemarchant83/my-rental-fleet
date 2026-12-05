@@ -1,7 +1,6 @@
 import { createElement, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, StyleSheet, Text, TextInput, View, type StyleProp, type ImageStyle } from 'react-native';
 import { Pressable } from '@/components/pressable';
-import NetInfo from '@react-native-community/netinfo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -68,59 +67,17 @@ type Props = {
 export function InspectionForm({ mode, renterName, renterLocked, onRenterName, side, checkout, onChange, onSave, onCancel, saving, error }: Props) {
   const [fuelOpen, setFuelOpen] = useState(false);
   const [dateOpen, setDateOpen] = useState(false);
-  const [librarySpot, setLibrarySpot] = useState<SpotId | null>(null);
-  const [photoChoice, setPhotoChoice] = useState<SpotId | null>(null);
+  const [cameraSpot, setCameraSpot] = useState<SpotId | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState('');
   const [videoOpen, setVideoOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelConfirm, setCancelConfirm] = useState(false);
-  const pendingPicker = useRef<{ spotId: SpotId; camera: boolean } | null>(null);
-  const [online, setOnline] = useState(false);
   const [orientationKey, setOrientationKey] = useState(0);
   const sideRef = useRef(side);
   sideRef.current = side;
   const isOut = mode === 'checkout';
   const lowFuel = !isOut && returnFuelIsLower(checkout?.fuel, side.fuel);
-
-  useEffect(() => {
-    if (Platform.OS !== 'web') {
-      let live = true;
-      const unsub = NetInfo.addEventListener((state) => {
-        if (live) setOnline(state.isConnected !== false);
-      });
-      void NetInfo.fetch().then((state) => {
-        if (live) setOnline(state.isConnected !== false);
-      });
-      return () => {
-        live = false;
-        unsub();
-      };
-    }
-    let live = true;
-    const markOffline = () => setOnline(false);
-    const check = () => {
-      if (navigator.onLine === false) {
-        setOnline(false);
-        return;
-      }
-      void fetch('/sw.js', { method: 'HEAD', cache: 'no-store' })
-        .then((response) => {
-          if (live) setOnline(response.ok);
-        })
-        .catch(() => {
-          if (live) setOnline(false);
-        });
-    };
-    check();
-    window.addEventListener('online', check);
-    window.addEventListener('offline', markOffline);
-    return () => {
-      live = false;
-      window.removeEventListener('online', check);
-      window.removeEventListener('offline', markOffline);
-    };
-  }, [photoChoice]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -141,7 +98,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    const open = photoChoice !== null || cancelOpen || cancelConfirm || librarySpot !== null;
+    const open = cancelOpen || cancelConfirm || cameraSpot !== null;
     if (!open) return;
     const html = document.documentElement;
     const body = document.body;
@@ -152,7 +109,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       html.style.overflow = previous.html;
       body.style.overflow = previous.body;
     };
-  }, [photoChoice, cancelOpen, cancelConfirm, librarySpot]);
+  }, [cancelOpen, cancelConfirm, cameraSpot]);
 
   const publish = (next: InspectionSide) => {
     sideRef.current = next;
@@ -166,69 +123,47 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
     publish({ ...current, spots: { ...current.spots, [spotId]: { ...current.spots[spotId], ...partial } } });
   };
 
-  const addPhotos = async (spotId: SpotId, camera: boolean) => {
+  const storePhotos = async (spotId: SpotId, uris: string[]) => {
+    const room = 4 - sideRef.current.spots[spotId].photos.length;
+    const saved = [];
+    for (const uri of uris.slice(0, room)) {
+      saved.push(await keepPhoto(uri));
+      if (uri.startsWith('blob:')) URL.revokeObjectURL(uri);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    patchSpot(spotId, { photos: [...sideRef.current.spots[spotId].photos, ...saved].slice(0, 4) });
+    for (const photo of saved) {
+      void beginUpload(photo.localUri, `captures/${photo.id}.jpg`, contentTypeFor(photo.localUri))
+        .then((remoteUrl) => {
+          const spot = sideRef.current.spots[spotId];
+          if (!spot?.photos.some((item) => item.id === photo.id)) return;
+          patchSpot(spotId, { photos: spot.photos.map((item) => (item.id === photo.id ? { ...item, remoteUrl } : item)) });
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  const addPhotos = async (spotId: SpotId) => {
     const room = 4 - sideRef.current.spots[spotId].photos.length;
     if (room <= 0) return;
     setPhotoError('');
     try {
       if (Platform.OS !== 'web') {
-        const permission = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-        const allowed = permission.granted || ('accessPrivileges' in permission && permission.accessPrivileges === 'limited');
-        if (!allowed) {
-          setPhotoError(camera ? 'Allow camera access in Settings to take a photo.' : 'Allow photo access in Settings to choose a photo.');
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          setPhotoError('Allow camera access in Settings to take a photo.');
           return;
         }
       }
-      const options = {
+      const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'] as ImagePicker.MediaType[],
         quality: 0.92,
-        allowsMultipleSelection: !camera,
-        selectionLimit: room,
-      };
-      const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      });
       if (result.canceled) return;
-      const saved = [];
-      for (const asset of result.assets.slice(0, room)) {
-        saved.push(await keepPhoto(asset.uri));
-        if (asset.uri.startsWith('blob:')) URL.revokeObjectURL(asset.uri);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      }
-      patchSpot(spotId, { photos: [...sideRef.current.spots[spotId].photos, ...saved].slice(0, 4) });
-      for (const photo of saved) {
-        void beginUpload(photo.localUri, `captures/${photo.id}.jpg`, contentTypeFor(photo.localUri))
-          .then((remoteUrl) => {
-            const spot = sideRef.current.spots[spotId];
-            if (!spot?.photos.some((item) => item.id === photo.id)) return;
-            patchSpot(spotId, { photos: spot.photos.map((item) => (item.id === photo.id ? { ...item, remoteUrl } : item)) });
-          })
-          .catch(() => undefined);
-      }
+      await storePhotos(spotId, result.assets.map((asset) => asset.uri));
     } catch (error) {
       setPhotoError(error instanceof Error ? error.message : 'This photo could not be saved on the device. Try again.');
     }
-  };
-
-  const openPicker = (spotId: SpotId, camera: boolean) => {
-    if (Platform.OS === 'web') {
-      void addPhotos(spotId, camera);
-      return;
-    }
-    pendingPicker.current = { spotId, camera };
-    if (Platform.OS !== 'ios') {
-      setTimeout(() => {
-        const pending = pendingPicker.current;
-        if (!pending) return;
-        pendingPicker.current = null;
-        void addPhotos(pending.spotId, pending.camera);
-      }, 400);
-    }
-  };
-
-  const finishPickerModal = () => {
-    const pending = pendingPicker.current;
-    if (!pending) return;
-    pendingPicker.current = null;
-    void addPhotos(pending.spotId, pending.camera);
   };
 
   const removePhoto = (spotId: SpotId, photoId: string) => {
@@ -240,7 +175,24 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
 
   const choosePhotos = (spotId: SpotId) => {
     if (side.spots[spotId].photos.length >= 4) return;
-    setPhotoChoice(spotId);
+    if (Platform.OS === 'web') {
+      setCameraSpot(spotId);
+      return;
+    }
+    void addPhotos(spotId);
+  };
+
+  const saveWebPhoto = (uri: string) => {
+    const spotId = cameraSpot;
+    setCameraSpot(null);
+    if (!spotId) {
+      if (uri.startsWith('blob:')) URL.revokeObjectURL(uri);
+      return;
+    }
+    setPhotoError('');
+    void storePhotos(spotId, [uri]).catch(() => {
+      setPhotoError('This photo could not be saved on the device. Try again.');
+    });
   };
 
   const addVideo = async (uri: string) => {
@@ -471,40 +423,6 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       <Pressable onPress={() => { setCancelConfirm(false); setCancelOpen(true); }} disabled={saving} style={styles.cancelInspection}>
         <Text style={styles.cancelInspectionText}>Cancel inspection</Text>
       </Pressable>
-      <Modal key={`photos-${orientationKey}`} visible={photoChoice !== null} transparent animationType="fade" onRequestClose={() => setPhotoChoice(null)} onDismiss={finishPickerModal}>
-        <View style={[styles.modalBackdrop, webModalBackdrop]}>
-          <View style={styles.modalCard}>
-            <Text style={styles.spotTitle}>Add photos</Text>
-            <Pressable
-              style={styles.save}
-              onPress={() => {
-                const spotId = photoChoice;
-                if (!spotId) return;
-                openPicker(spotId, true);
-                setPhotoChoice(null);
-              }}
-            >
-              <Text style={styles.saveText}>Take Photo</Text>
-            </Pressable>
-            {online ? (
-              <Pressable
-                style={styles.ghost}
-                onPress={() => {
-                  const spotId = photoChoice;
-                  setPhotoChoice(null);
-                  if (spotId) setLibrarySpot(spotId);
-                }}
-              >
-                <Text style={styles.ghostText}>Photo Library or Files</Text>
-              </Pressable>
-            ) : null}
-            <Pressable style={styles.ghost} onPress={() => setPhotoChoice(null)}>
-              <Text style={styles.ghostText}>Cancel</Text>
-            </Pressable>
-            {online ? null : <Text style={styles.help}>No service, so photos have to be taken with the camera.</Text>}
-          </View>
-        </View>
-      </Modal>
       <Modal key={`cancel-${orientationKey}`} visible={cancelOpen && !cancelConfirm} transparent animationType="fade" onRequestClose={() => setCancelOpen(false)}>
         <View style={[styles.modalBackdrop, webModalBackdrop]}>
           <View style={styles.modalCard}>
@@ -541,35 +459,94 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       </Modal>
       <ZoomModal uri={zoom} onClose={() => setZoom(null)} />
       <WalkaroundRecorder visible={videoOpen} onClose={() => setVideoOpen(false)} onRecorded={addVideo} />
-      <Modal key={`library-${orientationKey}`} visible={librarySpot !== null} transparent animationType="fade" onRequestClose={() => setLibrarySpot(null)} onDismiss={finishPickerModal}>
-        <View style={[styles.modalBackdrop, webModalBackdrop]}>
-          <View style={styles.modalCard}>
-            <Text style={styles.spotTitle}>Photo library</Text>
-            <Text style={styles.help}>
-              A photo from your library or files is stamped when you add it to this inspection, not when the camera first took it. Take Photo if you want the time the picture was made.
-            </Text>
-            <Pressable
-              style={styles.save}
-              onPress={() => {
-                const spotId = librarySpot;
-                if (!spotId) return;
-                openPicker(spotId, false);
-                setLibrarySpot(null);
-              }}
-            >
-              <Text style={styles.saveText}>Continue</Text>
-            </Pressable>
-            <Pressable style={styles.ghost} onPress={() => setLibrarySpot(null)}>
-              <Text style={styles.ghostText}>Cancel</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+      {cameraSpot ? <WebInspectionCamera onClose={() => setCameraSpot(null)} onShot={saveWebPhoto} /> : null}
     </View>
   );
 }
 
 const openedVideos = new Map<string, string>();
+
+function WebInspectionCamera({ onClose, onShot }: { onClose: () => void; onShot: (uri: string) => void }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    const open = async () => {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setError('This browser cannot open the camera. Use the phone app to take inspection photos.');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        if (!live) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        streamRef.current = stream;
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = stream;
+          await video.play().catch(() => undefined);
+        }
+        if (live) setReady(true);
+      } catch {
+        if (live) setError('Allow the camera to take an inspection photo.');
+      }
+    };
+    void open();
+    return () => {
+      live = false;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  const shoot = () => {
+    const video = videoRef.current;
+    if (!video?.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.drawImage(video, 0, 0);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      onShot(URL.createObjectURL(blob));
+    }, 'image/jpeg', 0.92);
+  };
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={[styles.modalBackdrop, webModalBackdrop]}>
+        <View style={styles.modalCard}>
+          <Text style={styles.spotTitle}>Take photo</Text>
+          <View style={styles.webCamera}>
+            {createElement('video', {
+              ref: (node: HTMLVideoElement | null) => {
+                videoRef.current = node;
+              },
+              autoPlay: true,
+              playsInline: true,
+              muted: true,
+              style: { width: '100%', height: '100%', objectFit: 'cover', backgroundColor: '#000' },
+            })}
+          </View>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <Pressable style={[styles.save, !ready && styles.dim]} onPress={shoot} disabled={!ready}>
+            <Text style={styles.saveText}>{ready ? 'Take Photo' : 'Opening camera...'}</Text>
+          </Pressable>
+          <Pressable style={styles.ghost} onPress={onClose}>
+            <Text style={styles.ghostText}>Cancel</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
 
 function videoCacheName(url: string) {
   let hash = 0;
@@ -1155,4 +1132,6 @@ const styles = StyleSheet.create({
   dayOn: { backgroundColor: theme.accent, color: theme.white, overflow: 'hidden', borderRadius: 12, paddingHorizontal: 8 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(28,25,23,0.45)', justifyContent: 'center', padding: 24 },
   modalCard: { backgroundColor: theme.card, borderRadius: 16, padding: 18, maxHeight: '85%' },
+  webCamera: { height: 280, borderRadius: 12, overflow: 'hidden', backgroundColor: '#000', marginBottom: 12 },
+  dim: { opacity: 0.45 },
 });
