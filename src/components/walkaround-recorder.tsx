@@ -459,7 +459,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     setSeconds(0);
     setRecording(true);
     void camera.current
-      .recordAsync(Platform.OS === 'ios' ? { maxFileSize: 95_000_000 } : undefined)
+      .recordAsync(Platform.OS === 'ios' ? { maxFileSize: 98_000_000 } : undefined)
       .then(async (result) => {
         if (!result?.uri) throw new Error('empty');
         setSaving(true);
