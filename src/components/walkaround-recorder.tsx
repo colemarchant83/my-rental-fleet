@@ -136,10 +136,10 @@ function WebRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
             <Text style={styles.savingNote}>A long video can take a minute. Keep this screen open.</Text>
           </View>
         ) : null}
-        {!saving && recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
-        {!saving && error ? <Text style={styles.error}>{error}</Text> : null}
         {saving ? null : (
           <View style={styles.controls}>
+            {!saving && recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
+            {!saving && error ? <Text style={styles.error}>{error}</Text> : null}
             {recording ? (
               <Pressable style={styles.stop} onPress={() => void finish()}>
                 <Text style={styles.stopText}>Stop</Text>
@@ -482,9 +482,9 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     <Modal visible animationType="none" onRequestClose={onClose}>
       <View style={styles.screen}>
         <StableCamera cameraRef={camera} onReady={markReady} />
-        {recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.controls}>
+          {recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
           {recording ? (
             <Pressable style={styles.stop} onPress={() => camera.current?.stopRecording()} disabled={saving}>
               <Text style={styles.stopText}>{saving ? 'Saving...' : 'Stop'}</Text>
