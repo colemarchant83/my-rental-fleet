@@ -662,7 +662,6 @@ function WebVideo({ src, large, boxed, onLarge, onStuck, onClose }: { src: strin
     const video = document.createElement('video');
     video.controls = true;
     video.playsInline = true;
-    if (window.innerWidth < 900) video.setAttribute('controlsList', 'nofullscreen');
     video.disablePictureInPicture = true;
     video.preload = 'auto';
     video.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:contain;background:#1c1917';
@@ -746,18 +745,29 @@ function WebVideo({ src, large, boxed, onLarge, onStuck, onClose }: { src: strin
     };
   }, [large]);
   const fillScreen = () => {
-    const video = videoRef.current;
-    if (window.innerWidth >= 900 && video) {
-      const request = video.requestFullscreen?.bind(video);
-      if (request) {
-        try {
-          const result = request() as Promise<void> | void;
-          if (result && typeof result.catch === 'function') void result.catch(() => onLarge());
-          return;
-        } catch {
-          onLarge();
-          return;
-        }
+    const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    if (!video) {
+      onLarge();
+      return;
+    }
+    if (typeof video.webkitEnterFullscreen === 'function' && !video.requestFullscreen) {
+      try {
+        video.webkitEnterFullscreen();
+        return;
+      } catch {
+        onLarge();
+        return;
+      }
+    }
+    const request = video.requestFullscreen?.bind(video);
+    if (request) {
+      try {
+        const result = request() as Promise<void> | void;
+        if (result && typeof result.catch === 'function') void result.catch(() => onLarge());
+        return;
+      } catch {
+        onLarge();
+        return;
       }
     }
     onLarge();
