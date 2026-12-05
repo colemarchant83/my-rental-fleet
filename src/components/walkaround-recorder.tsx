@@ -1,4 +1,4 @@
-import { createElement, useEffect, useRef, useState } from 'react';
+import { createElement, memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
@@ -434,10 +434,12 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const camera = useRef<CameraView>(null);
   const [cameraPermission, requestCamera] = useCameraPermissions();
   const [micPermission, requestMic] = useMicrophonePermissions();
+  const [ready, setReady] = useState(false);
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const markReady = useCallback(() => setReady(true), []);
   useStayAwake();
 
   useEffect(() => {
@@ -452,7 +454,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   }, [recording]);
 
   const start = () => {
-    if (!camera.current || recording) return;
+    if (!camera.current || recording || !ready) return;
     setError('');
     setSeconds(0);
     setRecording(true);
@@ -461,19 +463,25 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
       .then(async (result) => {
         if (!result?.uri) throw new Error('empty');
         setSaving(true);
-        await onRecorded(result.uri);
+        try {
+          await onRecorded(result.uri);
+        } catch {
+          setSaving(false);
+          setRecording(false);
+          setError('This video could not be saved on the device. Try again.');
+        }
       })
       .catch(() => {
         setRecording(false);
         setSaving(false);
-        setError('This video could not be saved on the device. Try again.');
+        setError('Recording could not start. Try again.');
       });
   };
 
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
+    <Modal visible animationType="none" onRequestClose={onClose}>
       <View style={styles.screen}>
-        <CameraView ref={camera} style={styles.preview} facing="back" mode="video" videoQuality="1080p" videoBitrate={4_000_000} />
+        <StableCamera cameraRef={camera} onReady={markReady} />
         {recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.controls}>
@@ -482,8 +490,8 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
               <Text style={styles.stopText}>{saving ? 'Saving...' : 'Stop'}</Text>
             </Pressable>
           ) : (
-            <Pressable style={styles.record} onPress={start}>
-              <Text style={styles.recordText}>Record</Text>
+            <Pressable style={[styles.record, !ready && styles.dim]} onPress={start} disabled={!ready}>
+              <Text style={styles.recordText}>{ready ? 'Record' : 'Opening camera...'}</Text>
             </Pressable>
           )}
           {!recording ? (
@@ -496,6 +504,26 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     </Modal>
   );
 }
+
+const StableCamera = memo(function StableCamera({
+  cameraRef,
+  onReady,
+}: {
+  cameraRef: { current: CameraView | null };
+  onReady: () => void;
+}) {
+  return (
+    <CameraView
+      ref={cameraRef}
+      style={styles.preview}
+      facing="back"
+      mode="video"
+      videoQuality="1080p"
+      videoBitrate={4_000_000}
+      onCameraReady={onReady}
+    />
+  );
+});
 
 function formatClock(total: number) {
   const minutes = Math.floor(total / 60);
