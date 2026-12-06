@@ -356,7 +356,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
             };
             void fleetOverPlan().then((over) => {
               if (over) {
-                setReturnNote('Your smaller plan started before the extra machines were deleted. New rentals are stopped. You can still open old cards, save any you need, and check in a machine that is already out. Delete the extra machines to start new rentals again. Deleting erases that machine\'s cards, photos, and video.');
+                setReturnNote('Your smaller plan started before the extra machines were deleted. New rentals are stopped. You can still open old cards, save any you need, and check in a machine that is already out. Delete the extra machines or upgrade to a larger plan to start new rentals again. Deleting erases that machine\'s cards, photos, and video.');
                 return;
               }
               start();
