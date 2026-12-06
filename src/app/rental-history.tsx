@@ -1,12 +1,13 @@
 import { createElement, createContext, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Image, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { Pressable } from '@/components/pressable';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { ZoomModal } from '../components/zoom-modal';
 import { VideoPreview } from '../components/inspection-form';
-import { useDisplayUri, useCardThumb, rememberRemotePhoto } from '../media';
+import { useDisplayUri, useCardThumb } from '../media';
 import { SPOTS, clocksDisagree, deleteRental, fetchRentalByLocalId, formatDay, formatStamp, loadCachedVehicles, loadRentals, rentalByLocalId, rentalIsReturned, returnFuelIsLower, subscribeFleet, type InspectionSide, type LocalRental } from '../fleet-store';
 import { buildRentalCard, deliverRentalFile, saveRentalOnPhone } from '../save-card';
 import { cardReadyToShare, handOffShareLink, publishShareLink } from '../share-link';
@@ -594,7 +595,9 @@ function HistoryPhoto({ photo, style, onOpen, empty, compact, boxed }: { photo: 
         (_x, y, _w, h) => {
           const top = pace.scrollY.current;
           const view = pace.viewH.current || 800;
-          const onScreen = y + h >= top - 160 && y <= top + view + 220;
+          const ahead = Platform.OS === 'android' ? view : 220;
+          const behind = Platform.OS === 'android' ? 400 : 160;
+          const onScreen = y + h >= top - behind && y <= top + view + ahead;
           if (!onScreen) {
             if (timer) clearTimeout(timer);
             timer = undefined;
@@ -604,7 +607,7 @@ function HistoryPhoto({ photo, style, onOpen, empty, compact, boxed }: { photo: 
           timer = setTimeout(() => {
             timer = undefined;
             setNear(true);
-          }, 160);
+          }, Platform.OS === 'android' ? 0 : 160);
         },
         () => undefined,
       );
@@ -651,7 +654,9 @@ function HistoryPhoto({ photo, style, onOpen, empty, compact, boxed }: { photo: 
                 background: '#f3efe6',
               },
             })
-          : <Image source={{ uri: shown }} style={style} resizeMode="cover" resizeMethod="resize" fadeDuration={0} onLoad={() => rememberRemotePhoto(remote)} onError={display.failRemote} />}
+          : Platform.OS === 'android'
+            ? <ExpoImage source={{ uri: shown }} style={style} contentFit="cover" cachePolicy="memory-disk" recyclingKey={shown} transition={0} allowDownscaling onError={display.failRemote} />
+            : <Image source={{ uri: shown }} style={style} resizeMode="cover" resizeMethod="resize" fadeDuration={0} onError={display.failRemote} />}
         {compact ? null : <Text pointerEvents="none" style={styles.enlarge}>Enlarge</Text>}
       </Pressable>
       {!compact && photo.addedAt ? <Text style={styles.photoStamp}>{formatStamp(photo.addedAt)}</Text> : null}
