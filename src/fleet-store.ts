@@ -809,16 +809,10 @@ async function noteLargeVideo(bytes: number, folder: string) {
   }).catch(() => undefined);
 }
 
-function earliestServerStamp(side: InspectionSide, videoAt?: string, receivedAt?: string) {
+function earliestServerStamp(side: InspectionSide, _videoAt?: string, receivedAt?: string) {
   if (side.serverSavedAt) return side.serverSavedAt;
-  const stamps = [videoAt, receivedAt];
-  for (const spot of SPOTS) {
-    for (const photo of side.spots[spot.id]?.photos ?? []) {
-      if (photo.serverAddedAt) stamps.push(photo.serverAddedAt);
-    }
-  }
-  const times = stamps.filter((item): item is string => !!item).map((item) => Date.parse(item)).filter((item) => !Number.isNaN(item));
-  return times.length ? new Date(Math.min(...times)).toISOString() : undefined;
+  // A photo taken earlier is not the time the return was saved.
+  return receivedAt;
 }
 
 async function uploadSide(side: InspectionSide, folder: string, onStep?: (side: InspectionSide) => Promise<void>): Promise<InspectionSide> {
