@@ -612,6 +612,7 @@ async function saveRemoteVideo(url: string, dest: File) {
 }
 
 async function phonePlayableVideo(uri: string) {
+  if (Platform.OS === 'android' && uri.startsWith('http')) return uri;
   let source = uri;
   if (uri.startsWith('http')) {
     const dir = new Directory(Paths.cache, 'fleet-video');
