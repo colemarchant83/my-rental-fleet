@@ -554,6 +554,7 @@ const StableCamera = memo(function StableCamera({
       facing="back"
       mode="video"
       videoQuality={Platform.OS === 'ios' ? '720p' : '1080p'}
+      videoBitrate={Platform.OS === 'android' ? 4_000_000 : undefined}
       videoStabilizationMode="off"
       onCameraReady={onReady}
     />
