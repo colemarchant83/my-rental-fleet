@@ -5,19 +5,40 @@ import { savePhoneFolder, saveWithPhoneFiles, type PhoneSave } from './save-phon
 
 type SavedFile = { name: string; data: Uint8Array; modified?: Date };
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
+const CRC_TABLES = (() => {
+  const tables = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
   for (let n = 0; n < 256; n += 1) {
     let c = n;
     for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c >>> 0;
+    tables[0][n] = c >>> 0;
   }
-  return table;
+  for (let n = 0; n < 256; n += 1) {
+    let c = tables[0][n];
+    for (let t = 1; t < 4; t += 1) {
+      c = (tables[0][c & 0xff] ^ (c >>> 8)) >>> 0;
+      tables[t][n] = c;
+    }
+  }
+  return tables;
 })();
 
-function crc32(data: Uint8Array) {
+async function crc32(data: Uint8Array) {
+  const t0 = CRC_TABLES[0];
+  const t1 = CRC_TABLES[1];
+  const t2 = CRC_TABLES[2];
+  const t3 = CRC_TABLES[3];
   let crc = 0xffffffff;
-  for (let i = 0; i < data.length; i += 1) crc = CRC_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+  let index = 0;
+  const end = data.length & ~3;
+  while (index < end) {
+    const stop = Math.min(end, index + 1024 * 1024);
+    for (; index < stop; index += 4) {
+      const mixed = (crc ^ (data[index] | (data[index + 1] << 8) | (data[index + 2] << 16) | (data[index + 3] << 24))) >>> 0;
+      crc = (t3[mixed & 0xff] ^ t2[(mixed >>> 8) & 0xff] ^ t1[(mixed >>> 16) & 0xff] ^ t0[mixed >>> 24]) >>> 0;
+    }
+    if (index < end) await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  for (; index < data.length; index += 1) crc = (t0[(crc ^ data[index]) & 0xff] ^ (crc >>> 8)) >>> 0;
   return (crc ^ 0xffffffff) >>> 0;
 }
 
@@ -28,14 +49,14 @@ function dosStamp(date: Date) {
   return { time, day };
 }
 
-function zipStore(items: SavedFile[]) {
+async function zipStore(items: SavedFile[]) {
   const encoder = new TextEncoder();
   const parts: BlobPart[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
   for (const item of items) {
     const name = encoder.encode(item.name);
-    const crc = crc32(item.data);
+    const crc = await crc32(item.data);
     const stamp = item.modified && !Number.isNaN(item.modified.getTime()) ? dosStamp(item.modified) : { time: 0, day: 0 };
     const local = new Uint8Array(30 + name.length);
     const view = new DataView(local.buffer);
@@ -200,7 +221,11 @@ function sideBlock(title: string, side: InspectionSide | undefined, shown: Map<s
   </section>`;
 }
 
-export async function buildRentalCard(rental: LocalRental, knownMachine?: { nickname?: string; yearMakeModel?: string; vin?: string }) {
+export async function buildRentalCard(
+  rental: LocalRental,
+  knownMachine?: { nickname?: string; yearMakeModel?: string; vin?: string },
+  onProgress?: (message: string) => void,
+) {
   if (typeof document === 'undefined') throw new Error('Saving a card to files works from the web app.');
   const vehicles = knownMachine ? [] : await loadCachedVehicles();
   const machine = knownMachine ?? vehicles.find((item) => item.id === rental.vehicleId);
@@ -229,6 +254,7 @@ export async function buildRentalCard(rental: LocalRental, knownMachine?: { nick
     return stored;
   };
 
+  onProgress?.('Downloading the photos...');
   for (const spot of SPOTS) {
     const checkout = rental.checkout.spots[spot.id];
     for (let index = 0; index < (checkout?.photos.length || 0); index += 1) {
@@ -259,6 +285,7 @@ export async function buildRentalCard(rental: LocalRental, knownMachine?: { nick
       }
     }
   }
+  onProgress?.('Downloading the check-out video...');
   const checkoutVideoName = await addMedia(
     'Check out-video',
     '',
@@ -268,8 +295,10 @@ export async function buildRentalCard(rental: LocalRental, knownMachine?: { nick
     'mp4',
     rental.checkout.videoAddedAt,
   );
-  const checkinVideoName = rental.checkin
-    ? await addMedia(
+  let checkinVideoName = '';
+  if (rental.checkin) {
+    onProgress?.('Downloading the check-in video...');
+    checkinVideoName = await addMedia(
       'Check in-video',
       '',
       `Check in video ${clockName(rental.checkin.videoAddedAt, rental.checkin.videoServerAddedAt, serverFallback)}`,
@@ -277,8 +306,8 @@ export async function buildRentalCard(rental: LocalRental, knownMachine?: { nick
       rental.checkin.videoUrl,
       'mp4',
       rental.checkin.videoAddedAt,
-    )
-    : '';
+    );
+  }
 
   const html = `<!doctype html>
 <html>
@@ -321,7 +350,9 @@ export async function buildRentalCard(rental: LocalRental, knownMachine?: { nick
 </html>`;
   files.unshift({ name: `${folderName}/Rental card.html`, data: new TextEncoder().encode(html) });
 
-  const file = new File([zipStore(files)], `${folderName}.zip`, { type: 'application/zip' });
+  onProgress?.('Packing the files...');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const file = new File([await zipStore(files)], `${folderName}.zip`, { type: 'application/zip' });
   return { file, missing };
 }
 
@@ -417,7 +448,7 @@ export async function buildMaintenanceCard(
 </body>
 </html>`;
   files.unshift({ name: `${folderName}/Maintenance record.html`, data: new TextEncoder().encode(html) });
-  const file = new File([zipStore(files)], `${folderName}.zip`, { type: 'application/zip' });
+  const file = new File([await zipStore(files)], `${folderName}.zip`, { type: 'application/zip' });
   return { file, missing };
 }
 

@@ -106,7 +106,7 @@ function SharedRental() {
     if (isMaintenanceShare(card)) {
       setSaving(true);
       setReady(false);
-      setNote('');
+      setNote('Preparing the files...');
       void buildMaintenanceCard(
         {
           work: card.work,
@@ -144,8 +144,8 @@ function SharedRental() {
     };
     setSaving(true);
     setReady(false);
-    setNote('');
-    void buildRentalCard(rental, { nickname: card.machineName, yearMakeModel: card.yearMakeModel, vin: card.vin })
+    setNote('Preparing the files...');
+    void buildRentalCard(rental, { nickname: card.machineName, yearMakeModel: card.yearMakeModel, vin: card.vin }, setNote)
       .then(({ file }) => {
         built.current = file;
         setReady(true);
@@ -188,7 +188,7 @@ function SharedRental() {
             <Text style={styles.saveText}>{saving ? 'Preparing the files...' : ready ? 'Ready. Tap to save' : 'Save to files'}</Text>
           </Pressable>
           {note ? <Text style={styles.muted}>{note}</Text> : null}
-          <Text style={styles.muted}>This saves the record and the receipt photos onto this phone or computer.</Text>
+          <Text style={styles.muted}>This saves the record and the receipt photos onto this phone or computer. Preparing the files can take a few minutes.</Text>
           {card.photos.map((photo) => (
             <CardPhoto key={photo.id || photo.remoteUrl} uri={photo.remoteUrl} />
           ))}
@@ -209,7 +209,7 @@ function SharedRental() {
         <Text style={styles.saveText}>{saving ? 'Preparing the files...' : ready ? 'Ready. Tap to save' : 'Save to files'}</Text>
       </Pressable>
       {note ? <Text style={styles.muted}>{note}</Text> : null}
-      <Text style={styles.muted}>This saves the card, the photos, and the videos onto this phone or computer.</Text>
+      <Text style={styles.muted}>This saves the card, the photos, and the videos onto this phone or computer. Preparing the files can take a few minutes.</Text>
       <View style={wide ? styles.columns : undefined}>
         <View style={wide ? styles.column : undefined}>
           <SidePhotos title="Check out" side={card.checkout} />
