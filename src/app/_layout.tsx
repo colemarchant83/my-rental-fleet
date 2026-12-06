@@ -16,7 +16,7 @@ import { OpeningSplash } from '../components/opening-splash';
 import { theme } from '../theme';
 import * as SplashScreen from 'expo-splash-screen';
 
-if (Platform.OS === 'ios') {
+if (Platform.OS === 'ios' || Platform.OS === 'android') {
   SplashScreen.preventAutoHideAsync().catch(() => undefined);
 }
 

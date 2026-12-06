@@ -214,7 +214,7 @@ function NativeOpening({ onDone }: { onDone: () => void }) {
     <Animated.View
       pointerEvents="auto"
       onLayout={() => {
-        if (Platform.OS === 'ios') void SplashScreen.hideAsync();
+        if (Platform.OS === 'ios' || Platform.OS === 'android') void SplashScreen.hideAsync();
       }}
       style={[StyleSheet.absoluteFill, { zIndex: 1000, backgroundColor: theme.bg }, overlay]}
     >

@@ -18,7 +18,7 @@
       "package": "com.myrentalfleet.app",
       "adaptiveIcon": {
         "backgroundColor": "#F7EFE2",
-        "foregroundImage": "./assets/images/icon.png"
+        "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -38,8 +38,9 @@
         {
           "backgroundColor": "#F7EFE2",
           "android": {
-            "image": "./assets/images/splash-icon.png",
-            "imageWidth": 200
+            "backgroundColor": "#e4d9c8",
+            "image": "./assets/images/android-splash-blank.png",
+            "imageWidth": 1
           },
           "ios": {
             "backgroundColor": "#e4d9c8",
