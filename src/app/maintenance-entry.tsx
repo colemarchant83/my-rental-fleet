@@ -142,6 +142,102 @@ export default function MaintenanceEntryScreen() {
         <>
           <Text style={styles.heading}>{work.trim() || 'Maintenance record'}</Text>
           <Text style={styles.when}>{formatDay(date) || 'No date'}</Text>
+          <View style={styles.actionRow}>
+            <Pressable
+              style={[styles.fileSave, styles.actionSlot, fileSaving && styles.saveWaiting]}
+              disabled={fileSaving}
+              onPress={() => {
+                if (builtFile.current) {
+                  if (Platform.OS === 'web') {
+                    downloadInBrowser(builtFile.current);
+                    setFileReady(false);
+                    setFileNote('The file is going to your Downloads folder.');
+                  } else {
+                    void deliverRentalFile(builtFile.current).then((method) => {
+                      if (method === 'cancelled') return;
+                      setFileReady(false);
+                      setFileNote('');
+                    });
+                  }
+                  return;
+                }
+                setFileSaving(true);
+                setFileReady(false);
+                setFileNote('');
+                if (Platform.OS !== 'web') {
+                  void saveMaintenanceOnPhone(
+                    { work, date, notes, notesAt, miles, hours, cost, savedAt, serverSavedAt, photos },
+                    vehicle ? { nickname: vehicle.nickname, yearMakeModel: vehicle.yearMakeModel, vin: vehicle.vin } : undefined,
+                  )
+                    .then(({ missing }) => {
+                      setFileNote(missing.length ? 'Some photos could not be included because they are not on this phone right now.' : 'Saved to the folder you picked.');
+                    })
+                    .catch((err: unknown) => {
+                      if (cancelled(err)) return;
+                      setFileNote(err instanceof Error ? err.message : 'Could not save this card.');
+                    })
+                    .finally(() => setFileSaving(false));
+                  return;
+                }
+                void buildMaintenanceCard(
+                  { work, date, notes, notesAt, miles, hours, cost, savedAt, serverSavedAt, photos },
+                  vehicle ? { nickname: vehicle.nickname, yearMakeModel: vehicle.yearMakeModel, vin: vehicle.vin } : undefined,
+                )
+                  .then(({ file, missing }) => {
+                    builtFile.current = file;
+                    setFileNote(missing.length ? 'Some photos could not be included because they are not on this phone right now. Tap again to save it to your Downloads folder.' : 'Tap again to save it to your Downloads folder.');
+                    setFileReady(true);
+                  })
+                  .catch((err: unknown) => setFileNote(err instanceof Error ? err.message : 'Could not save this card.'))
+                  .finally(() => setFileSaving(false));
+              }}
+            >
+              <Text style={styles.fileSaveText}>{fileSaving ? 'Preparing...' : fileReady ? 'Ready. Tap to save' : 'Save to files'}</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.fileLink, styles.actionSlot, linking && styles.saveWaiting]}
+              disabled={linking}
+              onPress={() => {
+                if (!maintenanceReadyToShare(photos)) {
+                  setLinkNote('Wait until the photos finish uploading. Then this link can include them.');
+                  return;
+                }
+                setLinking(true);
+                setLinkNote('');
+                void publishMaintenanceShare(
+                  { work, date, notes, notesAt, miles, hours, cost, savedAt, serverSavedAt, photos },
+                  vehicle ? { nickname: vehicle.nickname, yearMakeModel: vehicle.yearMakeModel, vin: vehicle.vin } : undefined,
+                )
+                  .then(async (url) => {
+                    if (await handOffShareLink(url, `${work.trim() || 'Maintenance'} record`, 'Open this link to view the maintenance record and save the photos.')) return;
+                    if (desktop && typeof window !== 'undefined') {
+                      const subject = encodeURIComponent(`${work.trim() || 'Maintenance'} record`);
+                      const body = encodeURIComponent(`Open this link to view the maintenance record and save the photos.\n\n${url}`);
+                      window.location.href = `mailto:?subject=${subject}&body=${body}`;
+                      return;
+                    }
+                    if (typeof navigator !== 'undefined' && navigator.share) {
+                      await navigator.share({
+                        title: `${work.trim() || 'Maintenance'} record`,
+                        text: 'Open this link to view the maintenance record and save the photos.',
+                        url,
+                      });
+                      return;
+                    }
+                    setLinkNote(url);
+                  })
+                  .catch((err: unknown) => {
+                    if (err instanceof Error && err.name === 'AbortError') return;
+                    setLinkNote(err instanceof Error ? err.message : 'Could not make the link.');
+                  })
+                  .finally(() => setLinking(false));
+              }}
+            >
+              <Text style={styles.fileLinkText}>{linking ? 'Making the link...' : desktop ? 'Email' : 'Text or email'}</Text>
+            </Pressable>
+          </View>
+          {fileNote ? <Text style={styles.help}>{fileNote}</Text> : null}
+          {linkNote ? <Text style={styles.help}>{linkNote}</Text> : null}
           <View style={styles.card}>
             <View style={styles.facts}>
               <View style={styles.fact}>
@@ -234,100 +330,6 @@ export default function MaintenanceEntryScreen() {
       {saved ? (
         <>
           {error ? <Text style={styles.error}>{error}</Text> : null}
-          <Pressable
-            style={[styles.fileSave, fileSaving && styles.saveWaiting]}
-            disabled={fileSaving}
-            onPress={() => {
-              if (builtFile.current) {
-                if (Platform.OS === 'web') {
-                  downloadInBrowser(builtFile.current);
-                  setFileReady(false);
-                  setFileNote('The file is going to your Downloads folder.');
-                } else {
-                  void deliverRentalFile(builtFile.current).then((method) => {
-                    if (method === 'cancelled') return;
-                    setFileReady(false);
-                    setFileNote('');
-                  });
-                }
-                return;
-              }
-              setFileSaving(true);
-              setFileReady(false);
-              setFileNote('');
-              if (Platform.OS !== 'web') {
-                void saveMaintenanceOnPhone(
-                  { work, date, notes, notesAt, miles, hours, cost, savedAt, serverSavedAt, photos },
-                  vehicle ? { nickname: vehicle.nickname, yearMakeModel: vehicle.yearMakeModel, vin: vehicle.vin } : undefined,
-                )
-                  .then(({ missing }) => {
-                    setFileNote(missing.length ? 'Some photos could not be included because they are not on this phone right now.' : 'Saved to the folder you picked.');
-                  })
-                  .catch((err: unknown) => {
-                    if (cancelled(err)) return;
-                    setFileNote(err instanceof Error ? err.message : 'Could not save this card.');
-                  })
-                  .finally(() => setFileSaving(false));
-                return;
-              }
-              void buildMaintenanceCard(
-                { work, date, notes, notesAt, miles, hours, cost, savedAt, serverSavedAt, photos },
-                vehicle ? { nickname: vehicle.nickname, yearMakeModel: vehicle.yearMakeModel, vin: vehicle.vin } : undefined,
-              )
-                .then(({ file, missing }) => {
-                  builtFile.current = file;
-                  setFileNote(missing.length ? 'Some photos could not be included because they are not on this phone right now. Tap again to save it to your Downloads folder.' : 'Tap again to save it to your Downloads folder.');
-                  setFileReady(true);
-                })
-                .catch((err: unknown) => setFileNote(err instanceof Error ? err.message : 'Could not save this card.'))
-                .finally(() => setFileSaving(false));
-            }}
-          >
-            <Text style={styles.fileSaveText}>{fileSaving ? 'Preparing photos...' : fileReady ? 'Ready. Tap to save' : 'Save to files'}</Text>
-          </Pressable>
-          {fileNote ? <Text style={styles.help}>{fileNote}</Text> : null}
-          <Pressable
-            style={[styles.fileLink, linking && styles.saveWaiting]}
-            disabled={linking}
-            onPress={() => {
-              if (!maintenanceReadyToShare(photos)) {
-                setLinkNote('Wait until the photos finish uploading. Then this link can include them.');
-                return;
-              }
-              setLinking(true);
-              setLinkNote('');
-              void publishMaintenanceShare(
-                { work, date, notes, notesAt, miles, hours, cost, savedAt, serverSavedAt, photos },
-                vehicle ? { nickname: vehicle.nickname, yearMakeModel: vehicle.yearMakeModel, vin: vehicle.vin } : undefined,
-              )
-                .then(async (url) => {
-                  if (await handOffShareLink(url, `${work.trim() || 'Maintenance'} record`, 'Open this link to view the maintenance record and save the photos.')) return;
-                  if (desktop && typeof window !== 'undefined') {
-                    const subject = encodeURIComponent(`${work.trim() || 'Maintenance'} record`);
-                    const body = encodeURIComponent(`Open this link to view the maintenance record and save the photos.\n\n${url}`);
-                    window.location.href = `mailto:?subject=${subject}&body=${body}`;
-                    return;
-                  }
-                  if (typeof navigator !== 'undefined' && navigator.share) {
-                    await navigator.share({
-                      title: `${work.trim() || 'Maintenance'} record`,
-                      text: 'Open this link to view the maintenance record and save the photos.',
-                      url,
-                    });
-                    return;
-                  }
-                  setLinkNote(url);
-                })
-                .catch((err: unknown) => {
-                  if (err instanceof Error && err.name === 'AbortError') return;
-                  setLinkNote(err instanceof Error ? err.message : 'Could not make the link.');
-                })
-                .finally(() => setLinking(false));
-            }}
-          >
-            <Text style={styles.fileLinkText}>{linking ? 'Making the link...' : desktop ? 'Email this card' : 'Text or email this card'}</Text>
-          </Pressable>
-          {linkNote ? <Text style={styles.help}>{linkNote}</Text> : null}
           <Pressable style={styles.delete} onPress={() => setConfirming(true)}>
             <Text style={styles.deleteText}>Delete this record</Text>
           </Pressable>
@@ -410,10 +412,12 @@ const styles = StyleSheet.create({
   error: { color: theme.danger, marginTop: 12 },
   save: { backgroundColor: theme.action, borderRadius: 14, paddingVertical: 16, alignItems: 'center', marginTop: 18 },
   saveText: { color: theme.ink, fontWeight: '800', fontSize: 16 },
-  fileSave: { marginTop: 22, backgroundColor: theme.text, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  fileSaveText: { color: theme.white, fontWeight: '800' },
-  fileLink: { marginTop: 10, marginBottom: 28, backgroundColor: theme.card, borderRadius: 12, borderWidth: 1, borderColor: theme.line, paddingVertical: 14, alignItems: 'center' },
-  fileLinkText: { color: theme.text, fontWeight: '800' },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  actionSlot: { flex: 1, minWidth: 0 },
+  fileSave: { backgroundColor: theme.text, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', minHeight: 48 },
+  fileSaveText: { color: theme.white, fontWeight: '800', textAlign: 'center' },
+  fileLink: { backgroundColor: theme.card, borderRadius: 12, borderWidth: 1, borderColor: theme.line, paddingVertical: 14, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', minHeight: 48 },
+  fileLinkText: { color: theme.text, fontWeight: '800', textAlign: 'center' },
   saveWaiting: { opacity: 0.55 },
   delete: { marginTop: 22, backgroundColor: theme.danger, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
   deleteText: { color: theme.white, fontWeight: '800' },

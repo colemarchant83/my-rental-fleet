@@ -237,6 +237,137 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
             : 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. If this was done offline, the upload happens when the internet connection is back.'}
         </Text>
       ) : rental.syncError ? <Text style={styles.waiting}>{rental.syncError}</Text> : null}
+      <View style={styles.actionRow}>
+        <View style={styles.actionSlot}>
+          {Platform.OS === 'web' && saveReady && saveUrl ? (
+            createElement(
+              'a',
+              {
+                href: saveUrl,
+                download: builtFile.current?.name || 'rental-card.zip',
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minHeight: 48,
+                  backgroundColor: theme.text,
+                  color: theme.white,
+                  borderRadius: 12,
+                  padding: '12px 8px',
+                  textAlign: 'center',
+                  fontWeight: 800,
+                  textDecoration: 'none',
+                },
+                onClick: () => setSaveNote(`${missingNote.current.trim()} The file is going to your Downloads folder.`.trim()),
+              },
+              'Ready. Tap to save',
+            )
+          ) : (
+            <Pressable
+              style={[styles.save, saving && styles.saveWaiting]}
+              disabled={saving}
+              onPress={() => {
+                if (builtFile.current) {
+                  void deliverRentalFile(builtFile.current).then((method) => {
+                    if (method === 'cancelled') return;
+                    setSaveReady(false);
+                    setSaveNote(missingNote.current.trim());
+                  });
+                  return;
+                }
+                setSaving(true);
+                setSaveReady(false);
+                setSaveUrl('');
+                setSaveNote('');
+                if (Platform.OS !== 'web') {
+                  void saveRentalOnPhone(rental)
+                    .then(({ missing }) => {
+                      setSaveNote(missing.length ? 'Some files could not be included because they are not on this phone right now.' : 'Saved to the folder you picked.');
+                    })
+                    .catch((error: unknown) => {
+                      if (cancelled(error)) return;
+                      setSaveNote(error instanceof Error ? error.message : 'Could not save this card.');
+                    })
+                    .finally(() => setSaving(false));
+                  return;
+                }
+                void buildRentalCard(rental)
+                  .then(({ file, missing }) => {
+                    builtFile.current = file;
+                    missingNote.current = missing.length ? 'Some files could not be included because they are not on this phone right now.' : '';
+                    if (Platform.OS === 'web') {
+                      const url = URL.createObjectURL(file);
+                      if (saveUrlRef.current) URL.revokeObjectURL(saveUrlRef.current);
+                      saveUrlRef.current = url;
+                      setSaveUrl(url);
+                      setSaveReady(true);
+                      setSaveNote('Tap again to save it to your Downloads folder.');
+                      return;
+                    }
+                    return deliverRentalFile(file).then((method) => {
+                      if (method === 'cancelled') return;
+                      setSaveNote(missingNote.current.trim());
+                    });
+                  })
+                  .catch((error: unknown) => {
+                    if (cancelled(error)) return;
+                    setSaveNote(error instanceof Error ? error.message : 'Could not save this card.');
+                  })
+                  .finally(() => setSaving(false));
+              }}
+            >
+              <Text style={styles.saveText}>{saving ? 'Preparing...' : 'Save to files'}</Text>
+            </Pressable>
+          )}
+        </View>
+        <View style={styles.actionSlot}>
+          <Pressable
+            style={[styles.link, linking && styles.saveWaiting]}
+            disabled={linking}
+            onPress={() => {
+              if (!rental) return;
+              if (!cardReadyToShare(rental)) {
+                setLinkNote('Wait until the photos and video finish uploading. Then this link can include them.');
+                return;
+              }
+              setLinking(true);
+              setLinkNote('');
+              void loadCachedVehicles()
+                .then((vehicles) => {
+                  const machine = vehicles.find((item) => item.id === rental.vehicleId);
+                  return publishShareLink(rental, machine);
+                })
+                .then(async (url) => {
+                  if (await handOffShareLink(url, `${rental.renterName || 'Rental'} card`, 'Open this link to view the rental card and save the photos and video.')) return;
+                  if (desktop && typeof window !== 'undefined') {
+                    const subject = encodeURIComponent(`${rental.renterName || 'Rental'} card`);
+                    const body = encodeURIComponent(`Open this link to view the rental card and save the photos and video.\n\n${url}`);
+                    window.location.href = `mailto:?subject=${subject}&body=${body}`;
+                    return;
+                  }
+                  if (typeof navigator !== 'undefined' && navigator.share) {
+                    await navigator.share({
+                      title: `${rental.renterName || 'Rental'} card`,
+                      text: 'Open this link to view the rental card and save the photos and video.',
+                      url,
+                    });
+                    return;
+                  }
+                  setLinkNote(url);
+                })
+                .catch((error: unknown) => {
+                  if (error instanceof Error && error.name === 'AbortError') return;
+                  setLinkNote(error instanceof Error ? error.message : 'Could not make the link.');
+                })
+                .finally(() => setLinking(false));
+            }}
+          >
+            <Text style={styles.linkText}>{linking ? 'Making the link...' : desktop ? 'Email' : 'Text or email'}</Text>
+          </Pressable>
+        </View>
+      </View>
+      {saveNote ? <Text style={styles.help}>{saveNote}</Text> : null}
+      {linkNote ? <Text style={styles.help}>{linkNote}</Text> : null}
       {rentalIsReturned(rental) || desktop ? null : (
         <Pressable
           style={styles.checkin}
@@ -330,130 +461,6 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
       <View style={styles.keepNotice}>
         <Text style={styles.keepNoticeText}>This card, its photos, and its videos are deleted after one year. Save it to files if you need to keep it.</Text>
       </View>
-      {Platform.OS === 'web' && saveReady && saveUrl ? (
-        createElement(
-          'a',
-          {
-            href: saveUrl,
-            download: builtFile.current?.name || 'rental-card.zip',
-            style: {
-              display: 'block',
-              marginTop: 22,
-              marginBottom: 10,
-              backgroundColor: theme.text,
-              color: theme.white,
-              borderRadius: 12,
-              padding: '14px 16px',
-              textAlign: 'center',
-              fontWeight: 800,
-              textDecoration: 'none',
-            },
-            onClick: () => setSaveNote(`${missingNote.current.trim()} The file is going to your Downloads folder.`.trim()),
-          },
-          'Ready. Tap to save',
-        )
-      ) : (
-      <Pressable
-        style={[styles.save, saving && styles.saveWaiting]}
-        disabled={saving}
-        onPress={() => {
-          if (builtFile.current) {
-            void deliverRentalFile(builtFile.current).then((method) => {
-              if (method === 'cancelled') return;
-              setSaveReady(false);
-              setSaveNote(missingNote.current.trim());
-            });
-            return;
-          }
-          setSaving(true);
-          setSaveReady(false);
-          setSaveUrl('');
-          setSaveNote('');
-          if (Platform.OS !== 'web') {
-            void saveRentalOnPhone(rental)
-              .then(({ missing }) => {
-                setSaveNote(missing.length ? 'Some files could not be included because they are not on this phone right now.' : 'Saved to the folder you picked.');
-              })
-              .catch((error: unknown) => {
-                if (cancelled(error)) return;
-                setSaveNote(error instanceof Error ? error.message : 'Could not save this card.');
-              })
-              .finally(() => setSaving(false));
-            return;
-          }
-          void buildRentalCard(rental)
-            .then(({ file, missing }) => {
-              builtFile.current = file;
-              missingNote.current = missing.length ? 'Some files could not be included because they are not on this phone right now.' : '';
-              if (Platform.OS === 'web') {
-                const url = URL.createObjectURL(file);
-                if (saveUrlRef.current) URL.revokeObjectURL(saveUrlRef.current);
-                saveUrlRef.current = url;
-                setSaveUrl(url);
-                setSaveReady(true);
-                setSaveNote('Tap again to save it to your Downloads folder.');
-                return;
-              }
-              return deliverRentalFile(file).then((method) => {
-                if (method === 'cancelled') return;
-                setSaveNote(missingNote.current.trim());
-              });
-            })
-            .catch((error: unknown) => {
-              if (cancelled(error)) return;
-              setSaveNote(error instanceof Error ? error.message : 'Could not save this card.');
-            })
-            .finally(() => setSaving(false));
-        }}
-      >
-        <Text style={styles.saveText}>{saving ? 'Preparing photos and video...' : 'Save to files'}</Text>
-      </Pressable>
-      )}
-      {saveNote ? <Text style={styles.help}>{saveNote}</Text> : null}
-      <Pressable
-        style={[styles.link, linking && styles.saveWaiting]}
-        disabled={linking}
-        onPress={() => {
-          if (!rental) return;
-          if (!cardReadyToShare(rental)) {
-            setLinkNote('Wait until the photos and video finish uploading. Then this link can include them.');
-            return;
-          }
-          setLinking(true);
-          setLinkNote('');
-          void loadCachedVehicles()
-            .then((vehicles) => {
-              const machine = vehicles.find((item) => item.id === rental.vehicleId);
-              return publishShareLink(rental, machine);
-            })
-            .then(async (url) => {
-              if (await handOffShareLink(url, `${rental.renterName || 'Rental'} card`, 'Open this link to view the rental card and save the photos and video.')) return;
-              if (desktop && typeof window !== 'undefined') {
-                const subject = encodeURIComponent(`${rental.renterName || 'Rental'} card`);
-                const body = encodeURIComponent(`Open this link to view the rental card and save the photos and video.\n\n${url}`);
-                window.location.href = `mailto:?subject=${subject}&body=${body}`;
-                return;
-              }
-              if (typeof navigator !== 'undefined' && navigator.share) {
-                await navigator.share({
-                  title: `${rental.renterName || 'Rental'} card`,
-                  text: 'Open this link to view the rental card and save the photos and video.',
-                  url,
-                });
-                return;
-              }
-              setLinkNote(url);
-            })
-            .catch((error: unknown) => {
-              if (error instanceof Error && error.name === 'AbortError') return;
-              setLinkNote(error instanceof Error ? error.message : 'Could not make the link.');
-            })
-            .finally(() => setLinking(false));
-        }}
-      >
-        <Text style={styles.linkText}>{linking ? 'Making the link...' : desktop ? 'Email this card' : 'Text or email this card'}</Text>
-      </Pressable>
-      {linkNote ? <Text style={styles.help}>{linkNote}</Text> : null}
       <Pressable style={styles.delete} onPress={() => setWarned(true)}>
         <Text style={styles.deleteText}>Delete this rental</Text>
       </Pressable>
@@ -789,9 +796,11 @@ const styles = StyleSheet.create({
   ok: { color: theme.green },
   issue: { color: theme.danger, fontWeight: '800' },
   notes: { color: theme.text, marginTop: 8, lineHeight: 20 },
-  save: { marginTop: 22, marginBottom: 10, backgroundColor: theme.text, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  actionSlot: { flex: 1, minWidth: 0 },
+  save: { backgroundColor: theme.text, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', minHeight: 48 },
   saveWaiting: { opacity: 0.55 },
-  saveText: { color: theme.white, fontWeight: '800' },
+  saveText: { color: theme.white, fontWeight: '800', textAlign: 'center' },
   stampLine: { color: theme.muted, marginTop: 4, fontSize: 13 },
   videoTitle: { color: theme.text, fontSize: 22, fontWeight: '800', marginTop: 18 },
   columnTitle: { color: theme.text, fontSize: 16, fontWeight: '800', marginTop: 14 },
@@ -800,8 +809,8 @@ const styles = StyleSheet.create({
   photoStamp: { color: theme.muted, fontSize: 10, paddingHorizontal: 6, paddingBottom: 4 },
   extraStamp: { color: theme.muted, fontSize: 8, width: 42 },
   noteLine: { color: theme.text, marginTop: 6, fontSize: 13, lineHeight: 18 },
-  link: { marginTop: 10, marginBottom: 36, backgroundColor: theme.card, borderRadius: 12, borderWidth: 1, borderColor: theme.line, paddingVertical: 14, alignItems: 'center' },
-  linkText: { color: theme.text, fontWeight: '800' },
+  link: { backgroundColor: theme.card, borderRadius: 12, borderWidth: 1, borderColor: theme.line, paddingVertical: 14, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', minHeight: 48 },
+  linkText: { color: theme.text, fontWeight: '800', textAlign: 'center' },
   delete: { marginTop: 22, backgroundColor: theme.danger, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
   deleteText: { color: theme.white, fontWeight: '800' },
   deleteError: { color: theme.danger, marginTop: 8, fontWeight: '600' },
