@@ -291,6 +291,40 @@ function remoteCacheName(url: string) {
   return `photo-${hash.toString(36)}.${extension(url, 'jpg')}`;
 }
 
+function remoteDest(url: string) {
+  const root = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
+  if (!root) return '';
+  return `${root}fleet-media/${remoteCacheName(url)}`;
+}
+
+let androidCacheActive = 0;
+const androidCacheQueue: (() => void)[] = [];
+
+/** Keep a copy for later, without blocking the photo that is already on screen. */
+export function rememberRemotePhoto(url?: string) {
+  if (Platform.OS !== 'android' || !url?.startsWith('http')) return;
+  const start = () => {
+    androidCacheActive += 1;
+    void androidCacheRemote(url).finally(() => {
+      androidCacheActive -= 1;
+      androidCacheQueue.shift()?.();
+    });
+  };
+  if (androidCacheActive < 1) start();
+  else androidCacheQueue.push(start);
+}
+
+async function androidCacheRemote(url: string) {
+  const dest = remoteDest(url);
+  if (!dest) return;
+  const info = await FileSystem.getInfoAsync(dest).catch(() => null);
+  if (info?.exists && 'size' in info && typeof info.size === 'number' && info.size > 32) return;
+  const root = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
+  if (!root) return;
+  await FileSystem.makeDirectoryAsync(`${root}fleet-media/`, { intermediates: true }).catch(() => undefined);
+  await FileSystem.downloadAsync(url, dest).catch(() => undefined);
+}
+
 /** Save the whole stored photo. A partial download is not a picture the iPhone can show. */
 async function localCopyOfRemote(url: string) {
   const root = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
@@ -357,6 +391,20 @@ export function useDisplayUri(localUri?: string, remoteUrl?: string, paced = fal
       // The file is already on the phone. Checking every photo, and re-downloading
       // iPhone HEIC files that fail a JPEG test, is what made airplane-mode opens stall.
       setShown(resolveStoredUri(stored));
+      return () => {
+        live = false;
+      };
+    }
+    if (Platform.OS === 'android' && direct?.startsWith('http')) {
+      // Show the photo now. Copying the whole file before the picture appears is what made a large card sit on "Loading photo".
+      setShown(direct);
+      const dest = remoteDest(direct);
+      if (dest) {
+        void FileSystem.getInfoAsync(dest).then((info) => {
+          if (!live) return;
+          if (info?.exists && 'size' in info && typeof info.size === 'number' && info.size > 32) setShown(dest);
+        }).catch(() => undefined);
+      }
       return () => {
         live = false;
       };
