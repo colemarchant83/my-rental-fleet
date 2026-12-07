@@ -384,14 +384,14 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
             title="Check out"
             addedAt={rental.checkout.videoAddedAt}
             sha={rental.checkout.videoSha256}
-            serverAt={rental.checkout.videoServerAddedAt || receivedIso(rental.serverReceivedAt)}
+            serverAt={rental.checkout.videoServerAddedAt}
             uri={deleting ? undefined : rental.checkout.videoUri || rental.checkout.videoUrl}
           />
           <VideoColumn
             title="Check in"
             addedAt={rental.checkin?.videoAddedAt}
             sha={rental.checkin?.videoSha256}
-            serverAt={rental.checkin?.videoServerAddedAt || (rental.checkin ? receivedIso(rental.serverReceivedAt) : undefined)}
+            serverAt={rental.checkin?.videoServerAddedAt}
             uri={deleting ? undefined : rental.checkin?.videoUri || rental.checkin?.videoUrl}
           />
         </View>
@@ -401,7 +401,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
         <View>
           <Text style={styles.videoTitle}>Check out</Text>
           <Text style={styles.stampLine}>{formatStamp(rental.checkout.videoAddedAt)}{rental.checkout.videoSha256 ? ` · File ${rental.checkout.videoSha256.slice(0, 8)}` : ''}</Text>
-          {rental.checkout.videoServerAddedAt || rental.serverReceivedAt ? <Text style={styles.stampLine}>Server received this video {formatStamp(rental.checkout.videoServerAddedAt || receivedIso(rental.serverReceivedAt) || '')}</Text> : null}
+          {rental.checkout.videoServerAddedAt ? <Text style={styles.stampLine}>Server received this video {formatStamp(rental.checkout.videoServerAddedAt)}</Text> : null}
           {deleting ? null : <VideoPreview uri={rental.checkout.videoUri || rental.checkout.videoUrl} />}
         </View>
       ) : null}
@@ -409,7 +409,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
         <View>
           <Text style={styles.videoTitle}>Check in</Text>
           <Text style={styles.stampLine}>{formatStamp(rental.checkin.videoAddedAt)}{rental.checkin.videoSha256 ? ` · File ${rental.checkin.videoSha256.slice(0, 8)}` : ''}</Text>
-          {rental.checkin.videoServerAddedAt || rental.serverReceivedAt ? <Text style={styles.stampLine}>Server received this video {formatStamp(rental.checkin.videoServerAddedAt || receivedIso(rental.serverReceivedAt) || '')}</Text> : null}
+          {rental.checkin.videoServerAddedAt ? <Text style={styles.stampLine}>Server received this video {formatStamp(rental.checkin.videoServerAddedAt)}</Text> : null}
           {deleting ? null : <VideoPreview uri={rental.checkin.videoUri || rental.checkin.videoUrl} />}
         </View>
       ) : null}
@@ -436,7 +436,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
             <View style={styles.compare}>
               <View style={styles.sideCol}>
                 <Text style={styles.sideLabel}>Check out</Text>
-                <PhotoStack photos={photosOf(rental.checkout, spot.id, receivedIso(rental.serverReceivedAt))} empty="No photo" onOpen={setZoom} boxed={desktop} />
+                <PhotoStack photos={photosOf(rental.checkout, spot.id)} empty="No photo" onOpen={setZoom} boxed={desktop} />
                 <View style={styles.noteBox}>
                   <Text style={out.note.trim() ? styles.noteText : styles.noteEmpty}>{out.note.trim() || 'No note'}</Text>
                   {out.note.trim() && out.notedAt ? <Text style={styles.noteWhen}>{formatStamp(out.notedAt)}</Text> : null}
@@ -445,7 +445,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
               </View>
               <View style={styles.sideCol}>
                 <Text style={styles.sideLabel}>Check in</Text>
-                <PhotoStack photos={rental.checkin ? photosOf(rental.checkin, spot.id, receivedIso(rental.serverReceivedAt)) : []} empty={rental.checkin ? 'No photo' : 'Not returned yet'} onOpen={setZoom} boxed={desktop} />
+                <PhotoStack photos={rental.checkin ? photosOf(rental.checkin, spot.id) : []} empty={rental.checkin ? 'No photo' : 'Not returned yet'} onOpen={setZoom} boxed={desktop} />
                 <View style={styles.noteBox}>
                   <Text style={back?.note.trim() ? styles.noteText : styles.noteEmpty}>{back?.note.trim() || 'No note'}</Text>
                   {back?.note.trim() && back.notedAt ? <Text style={styles.noteWhen}>{formatStamp(back.notedAt)}</Text> : null}
@@ -539,12 +539,6 @@ function withRemoteMedia(local: LocalRental, remote: LocalRental): LocalRental {
   };
 }
 
-function receivedIso(value?: number | string) {
-  if (!value) return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
-}
-
 function VideoColumn({ title, addedAt, sha, serverAt, uri }: { title: string; addedAt?: string; sha?: string; serverAt?: string; uri?: string }) {
   return (
     <View style={styles.sideCol}>
@@ -562,13 +556,13 @@ function VideoColumn({ title, addedAt, sha, serverAt, uri }: { title: string; ad
   );
 }
 
-function photosOf(side: InspectionSide, spotId: (typeof SPOTS)[number]['id'], receivedAt?: string): StampedPhoto[] {
+function photosOf(side: InspectionSide, spotId: (typeof SPOTS)[number]['id']): StampedPhoto[] {
   return (side.spots[spotId]?.photos ?? [])
     .map((photo) => ({
       localUri: photo.localUri,
       remoteUrl: photo.remoteUrl,
       addedAt: photo.addedAt,
-      serverAddedAt: photo.serverAddedAt || (photo.remoteUrl ? receivedAt : undefined),
+      serverAddedAt: photo.serverAddedAt,
     }))
     .filter((photo) => photo.localUri || photo.remoteUrl);
 }

@@ -212,7 +212,15 @@ async function knownOnline() {
 }
 
 async function serverNow() {
-  if (!(await knownOnline())) return undefined;
+  if (Platform.OS !== 'web') {
+    const state = await Promise.race([
+      NetInfo.fetch().catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 700)),
+    ]);
+    if (state && state.isConnected === false) return undefined;
+  } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return undefined;
+  }
   try {
     return await Promise.race([
       (async () => {
@@ -223,7 +231,7 @@ async function serverNow() {
         const ms = at?.toMillis?.();
         return ms ? new Date(ms).toISOString() : undefined;
       })(),
-      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500)),
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 8000)),
     ]);
   } catch {
     return undefined;
@@ -817,10 +825,28 @@ async function noteLargeVideo(bytes: number, folder: string) {
   }).catch(() => undefined);
 }
 
-function earliestServerStamp(side: InspectionSide, _videoAt?: string, receivedAt?: string) {
-  if (side.serverSavedAt) return side.serverSavedAt;
-  // A photo taken earlier is not the time the return was saved.
-  return receivedAt;
+function withServerClock(side: InspectionSide, clock?: string): InspectionSide {
+  if (!clock) return side;
+  const spots = { ...side.spots } as Record<SpotId, SpotRecord>;
+  for (const spot of SPOTS) {
+    const current = spots[spot.id] ?? { status: '' as const, note: '', photos: [] };
+    spots[spot.id] = {
+      ...current,
+      photos: current.photos.map((photo) => (photo.remoteUrl && !photo.serverAddedAt ? { ...photo, serverAddedAt: clock } : photo)),
+    };
+  }
+  return {
+    ...side,
+    spots,
+    serverSavedAt: side.serverSavedAt || clock,
+    videoServerAddedAt: side.videoUrl && !side.videoOverLimit ? side.videoServerAddedAt || clock : side.videoServerAddedAt,
+  };
+}
+
+function sideNeedsServerTime(side?: InspectionSide) {
+  if (!side) return false;
+  if (!side.serverSavedAt) return true;
+  return !!side.videoUrl && !side.videoOverLimit && !side.videoServerAddedAt;
 }
 
 async function uploadSide(side: InspectionSide, folder: string, onStep?: (side: InspectionSide) => Promise<void>): Promise<InspectionSide> {
@@ -856,7 +882,7 @@ async function uploadSide(side: InspectionSide, folder: string, onStep?: (side: 
       } else {
         try {
           videoUrl = await beginUpload(videoUri, `${folder}/walkaround.mp4`, 'video/mp4');
-          videoServerAddedAt = side.videoServerAddedAt || receivedAt;
+          videoServerAddedAt = side.videoServerAddedAt || await serverNow() || receivedAt;
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Upload failed';
           lastUploadError = /Could not read the saved photo|does not exist|uploadAsync/i.test(message)
@@ -874,10 +900,11 @@ async function uploadSide(side: InspectionSide, folder: string, onStep?: (side: 
   } else if (videoOverLimit) {
     lastUploadError = 'A video is over 100 MB, so that video stays on this phone and was not uploaded.';
   }
-  const serverSavedAt = earliestServerStamp(side, videoServerAddedAt, receivedAt);
-  currentSide = { ...currentSide, spots, videoUrl, videoUri, videoServerAddedAt, videoOverLimit, serverSavedAt };
-  if (onStep) await onStep(currentSide);
-  return currentSide;
+  let clock = side.serverSavedAt || videoServerAddedAt || receivedAt;
+  if (!clock) clock = await serverNow();
+  const stamped = withServerClock({ ...currentSide, spots, videoUrl, videoUri, videoServerAddedAt, videoOverLimit }, clock);
+  if (onStep) await onStep(stamped);
+  return stamped;
 }
 
 function sidePayload(side: InspectionSide) {
@@ -1042,19 +1069,25 @@ async function pushRental(passed: LocalRental) {
   const missedCheckin = !!freshest?.checkin?.savedAt && freshest.checkin.savedAt !== checkin?.savedAt;
   const finalStatus = freshest?.status === 'closed' || status === 'closed' ? 'closed' : 'out';
   const finalCheckin = missedCheckin ? freshest?.checkin : checkin;
-  const storedCheckout = finalStatus === 'closed' && !missedCheckin ? await releaseSide(checkout) : checkout;
-  const storedCheckin = finalStatus === 'closed' && finalCheckin && !missedCheckin ? await releaseSide(finalCheckin) : finalCheckin;
-  const ready = !missedCheckin && sideSettled(storedCheckout) && (!storedCheckin || sideSettled(storedCheckin));
-  const limitNote = storedCheckout.videoOverLimit || storedCheckin?.videoOverLimit
+  const ready = !missedCheckin && sideSettled(checkout) && (!finalCheckin || sideSettled(finalCheckin)) && !sideNeedsServerTime(checkout) && !sideNeedsServerTime(finalCheckin);
+  const limitNote = checkout.videoOverLimit || finalCheckin?.videoOverLimit
     ? 'A video is over 100 MB, so that video stays on this phone and was not uploaded.'
     : undefined;
-  const rentals = await loadRentals();
-  const next = rentals.map((item) =>
-    item.localId === rental.localId
-      ? { ...item, checkout: storedCheckout, checkin: storedCheckin ?? item.checkin, status: finalStatus, remoteId, serverReceivedAt, sync: ready ? 'synced' as const : 'pending' as const, syncError: ready ? limitNote : readableSyncError(lastUploadError) || undefined }
-      : item
-  );
-  await saveRentals(await prunePhoneRentals(next));
+  const writeRental = async (storedCheckout: InspectionSide, storedCheckin?: InspectionSide) => {
+    const rentals = await loadRentals();
+    const next = rentals.map((item) =>
+      item.localId === rental.localId
+        ? { ...item, checkout: storedCheckout, checkin: storedCheckin ?? item.checkin, status: finalStatus, remoteId, serverReceivedAt, sync: ready ? 'synced' as const : 'pending' as const, syncError: ready ? limitNote : readableSyncError(lastUploadError) || undefined }
+        : item
+    );
+    await saveRentals(await prunePhoneRentals(next));
+  };
+  await writeRental(checkout, finalCheckin);
+  if (ready && finalStatus === 'closed') {
+    const storedCheckout = await releaseSide(checkout);
+    const storedCheckin = finalCheckin ? await releaseSide(finalCheckin) : finalCheckin;
+    await writeRental(storedCheckout, storedCheckin);
+  }
 }
 
 async function pushCovers() {
@@ -1238,7 +1271,7 @@ export async function syncAll() {
         heldSync = true;
       }
       for (const rental of rentals) {
-        if (rental.sync === 'synced') continue;
+        if (rental.sync === 'synced' && !sideNeedsServerTime(rental.checkout) && !sideNeedsServerTime(rental.checkin)) continue;
         try {
           await pushRental(rental);
           const latest = (await loadRentals()).find((item) => item.localId === rental.localId);

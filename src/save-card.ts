@@ -301,7 +301,7 @@ export async function buildRentalCard(
     checkinVideoName = await addMedia(
       'Check in-video',
       '',
-      `Check in video ${clockName(rental.checkin.videoAddedAt, rental.checkin.videoServerAddedAt, serverFallback)}`,
+      `Check in video ${clockName(rental.checkin.videoAddedAt, rental.checkin.videoServerAddedAt)}`,
       rental.checkin.videoUri,
       rental.checkin.videoUrl,
       'mp4',
@@ -343,7 +343,7 @@ export async function buildRentalCard(
   ${missing.length ? `<p class="warn">These files were not on this phone and could not be included: ${esc(missing.join(', '))}</p>` : ''}
   <div class="columns">
     ${sideBlock('Check out', rental.checkout, shown, rental.checkout.serverSavedAt || serverFallback, checkoutVideoName)}
-    ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt || serverFallback, checkinVideoName, returnFuelIsLower(rental.checkout.fuel, rental.checkin?.fuel))}
+    ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt, checkinVideoName, returnFuelIsLower(rental.checkout.fuel, rental.checkin?.fuel))}
   </div>
 </main>
 </body>
@@ -516,13 +516,13 @@ export async function saveRentalOnPhone(rental: LocalRental, knownMachine?: { ni
     if (checkin) {
       for (let index = 0; index < checkin.photos.length; index += 1) {
         const photo = checkin.photos[index];
-        addMedia(`Check in-${spot.id}-${index}`, 'check-in', `${spot.label} ${index + 1} ${clockName(photo.addedAt, photo.serverAddedAt, serverFallback)}`, photo.localUri, photo.remoteUrl);
+        addMedia(`Check in-${spot.id}-${index}`, 'check-in', `${spot.label} ${index + 1} ${clockName(photo.addedAt, photo.serverAddedAt)}`, photo.localUri, photo.remoteUrl);
       }
     }
   }
   const checkoutVideoName = addMedia('Check out-video', '', `Check out video ${clockName(rental.checkout.videoAddedAt, rental.checkout.videoServerAddedAt, serverFallback)}`, rental.checkout.videoUri, rental.checkout.videoUrl, 'mp4');
   const checkinVideoName = rental.checkin
-    ? addMedia('Check in-video', '', `Check in video ${clockName(rental.checkin.videoAddedAt, rental.checkin.videoServerAddedAt, serverFallback)}`, rental.checkin.videoUri, rental.checkin.videoUrl, 'mp4')
+    ? addMedia('Check in-video', '', `Check in video ${clockName(rental.checkin.videoAddedAt, rental.checkin.videoServerAddedAt)}`, rental.checkin.videoUri, rental.checkin.videoUrl, 'mp4')
     : '';
 
   const result = await savePhoneFolder(folderName, files, (previews) => {
@@ -562,7 +562,7 @@ export async function saveRentalOnPhone(rental: LocalRental, knownMachine?: { ni
   <p class="note">This saved card stays in this folder. It is not deleted after one year. The full photos are in the check-out folder and the check-in folder.</p>
   <div class="columns">
     ${sideBlock('Check out', rental.checkout, shown, rental.checkout.serverSavedAt || serverFallback, checkoutVideoName)}
-    ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt || serverFallback, checkinVideoName, returnFuelIsLower(rental.checkout.fuel, rental.checkin?.fuel))}
+    ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt, checkinVideoName, returnFuelIsLower(rental.checkout.fuel, rental.checkin?.fuel))}
   </div>
 </main>
 </body>
