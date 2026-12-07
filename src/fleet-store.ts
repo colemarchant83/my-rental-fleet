@@ -7,6 +7,7 @@ import { auth, db } from './firebase';
 import { currentOwnerId } from './account';
 import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, persistMedia, remoteMediaLoads, resolveStoredUri } from './media';
 import { beginUpload, deleteStoredObject } from './r2';
+import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
 import { reportProblem } from './problem-report';
 import { ONE_YEAR_MS, rentalPastOneYear } from './retention';
 
@@ -186,6 +187,10 @@ export function formatStamp(iso?: string) {
 export function stampNow() {
   return new Date().toISOString();
 }
+
+export const uploadWaitingNote = Platform.OS === 'android'
+  ? 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. You can leave the app. The upload continues. If this was done offline, the upload happens when the internet connection is back.'
+  : 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. If this was done offline, the upload happens when the internet connection is back.';
 
 export function clocksDisagree(phone?: string, server?: string) {
   if (!phone || !server) return false;
@@ -1213,6 +1218,7 @@ export async function syncAll() {
   }
   syncing = true;
   const tried = new Set<string>();
+  let heldSync = false;
   try {
     do {
       queued = false;
@@ -1224,6 +1230,10 @@ export async function syncAll() {
       await pushCovers();
       await cacheProfilePhotos();
       const rentals = await loadRentals();
+      if (!heldSync && rentals.some((rental) => rental.sync !== 'synced')) {
+        holdUploadService();
+        heldSync = true;
+      }
       for (const rental of rentals) {
         if (rental.sync === 'synced') continue;
         try {
@@ -1249,6 +1259,7 @@ export async function syncAll() {
     } while (queued);
   } finally {
     syncing = false;
+    if (heldSync) releaseUploadService();
   }
 }
 

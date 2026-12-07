@@ -6,7 +6,7 @@ import { useRouter } from 'expo-router';
 import { collection, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { currentOwnerId } from '../../account';
-import { loadCachedVehicles, loadCovers, loadRentals, activeOpenRental, machineShowsOut, saveCachedVehicles, subscribeFleet, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../../fleet-store';
+import { loadCachedVehicles, loadCovers, loadRentals, activeOpenRental, machineShowsOut, saveCachedVehicles, subscribeFleet, uploadWaitingNote, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../../fleet-store';
 import { useDisplayUri, warmDisplayUri } from '../../media';
 import { OfflineGate } from '../../components/offline-gate';
 import { theme } from '../../theme';
@@ -148,7 +148,7 @@ export default function MaintenanceScreen() {
                 <Text style={styles.actionText}>View maintenance records</Text>
               </Pressable>
               )}
-              {waiting && !desktop ? <Text style={styles.waiting}>Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. If this was done offline, the upload happens when the internet connection is back.</Text> : null}
+              {waiting && !desktop ? <Text style={styles.waiting}>{uploadWaitingNote}</Text> : null}
             </View>
           </Pressable>
         );

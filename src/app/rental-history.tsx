@@ -8,7 +8,7 @@ import { db } from '../firebase';
 import { ZoomModal } from '../components/zoom-modal';
 import { VideoPreview } from '../components/inspection-form';
 import { useDisplayUri, useCardThumb } from '../media';
-import { SPOTS, clocksDisagree, deleteRental, fetchRentalByLocalId, formatDay, formatStamp, loadCachedVehicles, loadRentals, rentalByLocalId, rentalIsReturned, returnFuelIsLower, subscribeFleet, type InspectionSide, type LocalRental } from '../fleet-store';
+import { SPOTS, clocksDisagree, deleteRental, fetchRentalByLocalId, formatDay, formatStamp, loadCachedVehicles, loadRentals, rentalByLocalId, rentalIsReturned, returnFuelIsLower, subscribeFleet, uploadWaitingNote, type InspectionSide, type LocalRental } from '../fleet-store';
 import { buildRentalCard, deliverRentalFile, saveRentalOnPhone } from '../save-card';
 import { cardReadyToShare, handOffShareLink, publishShareLink } from '../share-link';
 import { theme } from '../theme';
@@ -235,7 +235,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
         <Text style={styles.waiting}>
           {rental.syncError && !/expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|does not exist|uploadAsync|no such file/i.test(rental.syncError)
             ? rental.syncError
-            : 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. If this was done offline, the upload happens when the internet connection is back.'}
+            : uploadWaitingNote}
         </Text>
       ) : rental.syncError ? <Text style={styles.waiting}>{rental.syncError}</Text> : null}
       <View style={styles.actionRow}>

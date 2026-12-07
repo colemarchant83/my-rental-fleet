@@ -1,6 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { readStoredBlob } from './media';
+import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
 
 // Uploads go through a Cloudflare Worker. The R2 key never lives in the app.
 
@@ -102,8 +103,10 @@ const inflight = new Map<string, Promise<string>>();
 export function beginUpload(localUri: string, key: string, contentType: string) {
   const running = inflight.get(localUri);
   if (running) return running;
+  holdUploadService();
   const job = uploadFile(localUri, key, contentType).finally(() => {
     if (inflight.get(localUri) === job) inflight.delete(localUri);
+    releaseUploadService();
   });
   inflight.set(localUri, job);
   return job;
