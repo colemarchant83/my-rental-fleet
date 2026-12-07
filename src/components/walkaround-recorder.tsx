@@ -509,7 +509,10 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     setSeconds(0);
     setRecording(true);
     void camera.current
-      .recordAsync({ maxFileSize: VIDEO_CAP })
+      .recordAsync({
+        maxFileSize: VIDEO_CAP,
+        codec: Platform.OS === 'ios' ? 'avc1' : undefined,
+      })
       .then(async (result) => {
         if (!result?.uri) throw new Error('empty');
         setSaving(true);
@@ -575,7 +578,7 @@ const StableCamera = memo(function StableCamera({
       facing="back"
       mode="video"
       videoQuality={Platform.OS === 'ios' ? '720p' : '1080p'}
-      videoBitrate={Platform.OS === 'android' ? 4_000_000 : undefined}
+      videoBitrate={4_000_000}
       videoStabilizationMode="off"
       onCameraReady={onReady}
     />

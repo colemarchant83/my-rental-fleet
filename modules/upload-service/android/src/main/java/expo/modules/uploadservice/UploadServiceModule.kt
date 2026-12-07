@@ -18,26 +18,25 @@ class UploadService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    try {
-      startInForeground(notification())
-      holdWakeLock()
+    val notification = notification()
+    val started = try {
+      startInForeground(notification)
+      true
     } catch (_: Exception) {
       try {
-        val fallback = if (Build.VERSION.SDK_INT >= 26) {
-          Notification.Builder(this, "uploads")
-        } else {
-          @Suppress("DEPRECATION")
-          Notification.Builder(this)
-        }
-        startInForeground(
-          fallback
-            .setContentTitle("My Rental Fleet")
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .build()
-        )
+        startForeground(42, notification)
+        true
       } catch (_: Exception) {
-        stopSelf()
+        false
       }
+    }
+    if (!started) {
+      stopSelf()
+      return START_NOT_STICKY
+    }
+    try {
+      holdWakeLock()
+    } catch (_: Exception) {
     }
     return START_NOT_STICKY
   }
@@ -101,12 +100,7 @@ class UploadServiceModule : Module() {
       val context = appContext.reactContext
       if (context != null) {
         try {
-          val intent = Intent(context, UploadService::class.java)
-          if (Build.VERSION.SDK_INT >= 26) {
-            context.startForegroundService(intent)
-          } else {
-            context.startService(intent)
-          }
+          context.startService(Intent(context, UploadService::class.java))
         } catch (_: Exception) {
         }
       }
