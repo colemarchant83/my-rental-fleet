@@ -9,6 +9,7 @@ import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteS
 import { beginUpload, deleteStoredObject } from './r2';
 import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
 import { reportProblem } from './problem-report';
+import { noteInspectionSaved } from './review-prompt';
 import { ONE_YEAR_MS, rentalPastOneYear } from './retention';
 
 export const SPOTS = [
@@ -737,6 +738,7 @@ export async function saveCheckout(vehicleId: string, renterName: string, checko
   await saveRentals([rental, ...rentals]);
   await markVehiclesOutForRentals([rental]);
   void syncAll();
+  noteInspectionSaved();
   return rental;
 }
 
@@ -755,6 +757,7 @@ export async function saveCheckin(localId: string, checkin: InspectionSide) {
     await saveCachedVehicles(cleared).catch(() => undefined);
   }
   void syncAll();
+  noteInspectionSaved();
   return closed;
 }
 
