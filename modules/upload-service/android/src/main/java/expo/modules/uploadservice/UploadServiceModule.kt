@@ -72,24 +72,30 @@ class UploadServiceModule : Module() {
     Name("UploadService")
 
     Function("start") {
-      val context = appContext.reactContext ?: return@Function
-      try {
-        val intent = Intent(context, UploadService::class.java)
-        if (Build.VERSION.SDK_INT >= 26) {
-          context.startForegroundService(intent)
-        } else {
-          context.startService(intent)
+      val context = appContext.reactContext
+      if (context != null) {
+        try {
+          val intent = Intent(context, UploadService::class.java)
+          if (Build.VERSION.SDK_INT >= 26) {
+            context.startForegroundService(intent)
+          } else {
+            context.startService(intent)
+          }
+        } catch (_: Exception) {
         }
-      } catch (_: Exception) {
       }
+      null
     }
 
     Function("stop") {
-      val context = appContext.reactContext ?: return@Function
-      try {
-        context.stopService(Intent(context, UploadService::class.java))
-      } catch (_: Exception) {
+      val context = appContext.reactContext
+      if (context != null) {
+        try {
+          context.stopService(Intent(context, UploadService::class.java))
+        } catch (_: Exception) {
+        }
       }
+      null
     }
   }
 }
