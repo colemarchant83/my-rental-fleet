@@ -8,7 +8,7 @@ function native() {
 }
 
 export function holdUploadService() {
-  if (Platform.OS !== 'android') return;
+  if (Platform.OS === 'web') return;
   depth += 1;
   if (depth !== 1) return;
   try {
@@ -19,7 +19,7 @@ export function holdUploadService() {
 }
 
 export function releaseUploadService() {
-  if (Platform.OS !== 'android' || depth === 0) return;
+  if (Platform.OS === 'web' || depth === 0) return;
   depth -= 1;
   if (depth !== 0) return;
   try {

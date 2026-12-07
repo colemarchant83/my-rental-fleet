@@ -1,5 +1,8 @@
 {
-  "platforms": ["android"],
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["UploadServiceModule"]
+  },
   "android": {
     "modules": ["expo.modules.uploadservice.UploadServiceModule"]
   }

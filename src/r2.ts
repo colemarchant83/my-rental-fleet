@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
+import { FileSystemSessionType } from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { readStoredBlob } from './media';
 import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
@@ -133,6 +134,7 @@ export async function uploadFile(localUri: string, key: string, contentType: str
   const result = await FileSystem.uploadAsync(endpoint, localUri, {
     httpMethod: 'PUT',
     uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+    sessionType: FileSystemSessionType.BACKGROUND,
     headers: { 'Content-Type': contentType },
   });
 
