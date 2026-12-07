@@ -18,18 +18,44 @@ class UploadService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val notification = notification()
+    try {
+      startInForeground(notification())
+      holdWakeLock()
+    } catch (_: Exception) {
+      try {
+        val fallback = if (Build.VERSION.SDK_INT >= 26) {
+          Notification.Builder(this, "uploads")
+        } else {
+          @Suppress("DEPRECATION")
+          Notification.Builder(this)
+        }
+        startInForeground(
+          fallback
+            .setContentTitle("My Rental Fleet")
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .build()
+        )
+      } catch (_: Exception) {
+        stopSelf()
+      }
+    }
+    return START_NOT_STICKY
+  }
+
+  private fun startInForeground(notification: Notification) {
     if (Build.VERSION.SDK_INT >= 34) {
       startForeground(42, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     } else {
       startForeground(42, notification)
     }
+  }
+
+  private fun holdWakeLock() {
     val manager = getSystemService(POWER_SERVICE) as PowerManager
     val lock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "myrentalfleet:upload")
     lock.setReferenceCounted(false)
     lock.acquire(45 * 60 * 1000L)
     wakeLock = lock
-    return START_NOT_STICKY
   }
 
   override fun onDestroy() {

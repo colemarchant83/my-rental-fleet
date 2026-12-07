@@ -206,23 +206,32 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       videoUrl: undefined,
       videoOverLimit: false,
     });
-    setVideoOpen(false);
-    void fingerprint(kept.uri).then((sha256) => {
-      if (!sha256 || sideRef.current.videoUri !== kept.uri) return;
-      patch({ videoSha256: sha256 });
-    });
+    if (Platform.OS !== 'android') setVideoOpen(false);
+    if (Platform.OS !== 'android') {
+      void fingerprint(kept.uri).then((sha256) => {
+        if (!sha256 || sideRef.current.videoUri !== kept.uri) return;
+        patch({ videoSha256: sha256 });
+      });
+    }
     const bytes = await mediaByteSize(kept.uri);
     if (bytes > 100 * 1000 * 1000) {
       patch({ videoOverLimit: true });
       setPhotoError('This video is over 100 MB, so it will not be uploaded. Record a shorter one if you want it saved in storage. This copy stays on this phone.');
       return;
     }
-    void beginUpload(kept.uri, `captures/video-${Date.now()}.mp4`, 'video/mp4')
-      .then((videoUrl) => {
-        if (sideRef.current.videoUri !== kept.uri) return;
-        patch({ videoUrl });
-      })
-      .catch(() => undefined);
+    const send = () => {
+      void beginUpload(kept.uri, `captures/video-${Date.now()}.mp4`, 'video/mp4')
+        .then((videoUrl) => {
+          if (sideRef.current.videoUri !== kept.uri) return;
+          patch({ videoUrl });
+        })
+        .catch(() => undefined);
+    };
+    if (Platform.OS === 'android') {
+      setTimeout(send, 1200);
+      return;
+    }
+    send();
   };
 
   return (

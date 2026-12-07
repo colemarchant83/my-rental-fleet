@@ -49,7 +49,7 @@
   },
   "scripts": {
     "start": "expo start",
-    "postinstall": "node ./scripts/ios-video-bitrate.js",
+    "postinstall": "node ./scripts/ios-video-bitrate.js && node ./scripts/android-camera-stop.js",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",

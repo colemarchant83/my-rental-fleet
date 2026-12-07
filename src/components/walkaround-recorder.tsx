@@ -473,6 +473,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const stopping = useRef(false);
   const markReady = useCallback(() => setReady(true), []);
   useStayAwake();
 
@@ -487,8 +488,23 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     return () => clearInterval(timer);
   }, [recording]);
 
+  const stop = () => {
+    if (stopping.current || !recording) return;
+    stopping.current = true;
+    setSaving(true);
+    try {
+      camera.current?.stopRecording();
+    } catch {
+      stopping.current = false;
+      setSaving(false);
+      setRecording(false);
+      setError('Recording could not stop. The video was not saved. Try again.');
+    }
+  };
+
   const start = () => {
     if (!camera.current || recording || !ready) return;
+    stopping.current = false;
     setError('');
     setSeconds(0);
     setRecording(true);
@@ -500,12 +516,17 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
         try {
           await onRecorded(result.uri);
         } catch {
+          stopping.current = false;
           setSaving(false);
           setRecording(false);
           setError('This video could not be saved on the device. Try again.');
+          return;
         }
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        onClose();
       })
       .catch(() => {
+        stopping.current = false;
         setRecording(false);
         setSaving(false);
         setError('Recording could not start. Try again.');
@@ -521,7 +542,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
           <Text style={styles.note}>{VIDEO_CAP_NOTE}</Text>
           {error ? <Text style={styles.error}>{error}</Text> : null}
           {recording ? (
-            <Pressable style={styles.stop} onPress={() => camera.current?.stopRecording()} disabled={saving}>
+            <Pressable style={styles.stop} onPress={stop} disabled={saving}>
               <Text style={styles.stopText}>{saving ? 'Saving...' : 'Stop'}</Text>
             </Pressable>
           ) : (
