@@ -205,6 +205,7 @@ function sideBlock(title: string, side: InspectionSide | undefined, shown: Map<s
     return `<article>${heading}${photos || '<p>No photo</p>'}<p>${esc(record.note.trim() || 'No note')}</p>${statusLine}</article>`;
   }).join('');
   const video = shown.get(`${title}-video`);
+  const videoSrc = !video || video.startsWith('data:') ? video : encodeURI(video);
   return `<section>
     <h2>${esc(title)}</h2>
     <p>${esc(formatDay(side.date))}</p>
@@ -212,9 +213,8 @@ function sideBlock(title: string, side: InspectionSide | undefined, shown: Map<s
     <p>${esc(side.serverSavedAt ? `Server time ${formatStamp(side.serverSavedAt)}` : '')}</p>
     ${clocksDisagree(side.savedAt, side.serverSavedAt) ? '<p class="warn">Phone time does not match the server. Inspection may have been done offline.</p>' : ''}
     <ul>${readings.map(([label, value]) => `<li${lowFuel && label === 'Fuel' ? ' class="warn"' : ''}>${esc(label)}: ${esc(value)}</li>`).join('')}</ul>
-    ${video?.startsWith('data:video') || (video?.startsWith('data:') && !video.startsWith('data:image')) ? `<video controls playsinline src="${video}"></video>` : ''}
-    ${video?.startsWith('data:image') ? `<img src="${video}" alt="Walk-around video">` : ''}
-    ${videoName ? `<p>The walk-around video is the file named ${esc(videoName)}, next to this card. Open that file to play it.</p>` : ''}
+    ${videoSrc && !videoSrc.startsWith('data:image') ? `<video controls playsinline src="${esc(videoSrc)}"></video>` : ''}
+    ${videoName ? `<p>The walk-around video is in this folder. The file is named ${esc(videoName)}.</p>` : ''}
     ${video ? clockLines(side.videoAddedAt, side.videoServerAddedAt, serverFallback, side.videoSha256?.slice(0, 8)) : ''}
     ${side.notes ? `<p>Notes · ${esc(formatStamp(side.notesAt))}<br>${esc(side.notes)}</p>` : ''}
     ${spots}
@@ -288,7 +288,7 @@ export async function buildRentalCard(
   onProgress?.('Downloading the check-out video...');
   const checkoutVideoName = await addMedia(
     'Check out-video',
-    '',
+    'check-out',
     `Check out video ${clockName(rental.checkout.videoAddedAt, rental.checkout.videoServerAddedAt, serverFallback)}`,
     rental.checkout.videoUri,
     rental.checkout.videoUrl,
@@ -300,7 +300,7 @@ export async function buildRentalCard(
     onProgress?.('Downloading the check-in video...');
     checkinVideoName = await addMedia(
       'Check in-video',
-      '',
+      'check-in',
       `Check in video ${clockName(rental.checkin.videoAddedAt, rental.checkin.videoServerAddedAt)}`,
       rental.checkin.videoUri,
       rental.checkin.videoUrl,
@@ -520,9 +520,9 @@ export async function saveRentalOnPhone(rental: LocalRental, knownMachine?: { ni
       }
     }
   }
-  const checkoutVideoName = addMedia('Check out-video', '', `Check out video ${clockName(rental.checkout.videoAddedAt, rental.checkout.videoServerAddedAt, serverFallback)}`, rental.checkout.videoUri, rental.checkout.videoUrl, 'mp4');
+  const checkoutVideoName = addMedia('Check out-video', 'check-out', `Check out video ${clockName(rental.checkout.videoAddedAt, rental.checkout.videoServerAddedAt, serverFallback)}`, rental.checkout.videoUri, rental.checkout.videoUrl, 'mp4');
   const checkinVideoName = rental.checkin
-    ? addMedia('Check in-video', '', `Check in video ${clockName(rental.checkin.videoAddedAt, rental.checkin.videoServerAddedAt)}`, rental.checkin.videoUri, rental.checkin.videoUrl, 'mp4')
+    ? addMedia('Check in-video', 'check-in', `Check in video ${clockName(rental.checkin.videoAddedAt, rental.checkin.videoServerAddedAt)}`, rental.checkin.videoUri, rental.checkin.videoUrl, 'mp4')
     : '';
 
   const result = await savePhoneFolder(folderName, files, (previews) => {
@@ -559,7 +559,7 @@ export async function saveRentalOnPhone(rental: LocalRental, knownMachine?: { ni
   <h1>${esc(rental.renterName || 'Renter')}</h1>
   <p>${esc(machineName)}${machine?.yearMakeModel ? ` · ${esc(machine.yearMakeModel)}` : ''}${machine?.vin ? ` · ${esc(vehicleIdLine(machine.vin))}` : ''}</p>
   <p class="muted">Out ${esc(formatDay(rental.checkout.date))}${rental.checkin ? ` · Back ${esc(formatDay(rental.checkin.date))}` : ''}</p>
-  <p class="note">This saved card stays in this folder. It is not removed when the account keeps only the last 50, or after one year. The full photos are in the check-out folder and the check-in folder.</p>
+  <p class="note">This saved card stays in this folder. It is not removed when the account keeps only the last 50, or after one year. The full photos and videos are in the check-out folder and the check-in folder.</p>
   <div class="columns">
     ${sideBlock('Check out', rental.checkout, shown, rental.checkout.serverSavedAt || serverFallback, checkoutVideoName)}
     ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt, checkinVideoName, returnFuelIsLower(rental.checkout.fuel, rental.checkin?.fuel))}

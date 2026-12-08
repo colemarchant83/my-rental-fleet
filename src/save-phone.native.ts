@@ -1,4 +1,5 @@
 import { Directory, File } from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { resolveStoredUri } from './media';
 
@@ -47,15 +48,29 @@ async function putFile(dir: Directory, name: string, localUri?: string, remoteUr
   const local = resolveStoredUri(localUri);
   if (local && !local.startsWith('http') && !local.startsWith('idb:') && !local.startsWith('blob:') && !local.startsWith('data:')) {
     const source = new File(local);
-    if (!source.exists) throw new Error('missing');
-    await source.copy(dest);
-    return dest;
+    if (source.exists) {
+      await source.copy(dest);
+      return dest;
+    }
   }
-  if (remoteUrl) {
-    await File.downloadFileAsync(remoteUrl, dest);
-    return dest;
+  if (!remoteUrl) throw new Error('missing');
+  const temp = `${FileSystem.cacheDirectory}save-${Date.now()}-${Math.random().toString(36).slice(2)}-${piece(name)}`;
+  const result = await FileSystem.downloadAsync(remoteUrl, temp);
+  const info = await FileSystem.getInfoAsync(result.uri).catch(() => null);
+  const size = info && info.exists && 'size' in info && typeof info.size === 'number' ? info.size : 0;
+  const range = result.headers['Content-Range'] || result.headers['content-range'] || '';
+  const total = Number(range.split('/')[1] || result.headers['Content-Length'] || result.headers['content-length'] || size);
+  const complete = (result.status === 200 || result.status === 206) && size > 0 && (!total || size >= total - 1024);
+  if (!complete) {
+    await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => undefined);
+    throw new Error('missing');
   }
-  throw new Error('missing');
+  try {
+    await new File(result.uri).copy(dest);
+  } finally {
+    await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => undefined);
+  }
+  return dest;
 }
 
 export async function saveWithPhoneFiles(file: globalThis.File) {
