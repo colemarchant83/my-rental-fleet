@@ -5,7 +5,7 @@ const file = path.join(__dirname, '../node_modules/expo-camera/ios/Current/Camer
 if (!fs.existsSync(file)) process.exit(0);
 
 let source = fs.readFileSync(file, 'utf8');
-if (source.includes('my-rental-fleet-bitrate-ready-v6')) process.exit(0);
+if (source.includes('my-rental-fleet-bitrate-ready-v7')) process.exit(0);
 
 const lateAudio = `let audioSession = AVAudioSession.sharedInstance()
     try? audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker])
@@ -45,47 +45,41 @@ const next = `  private func setVideoOptions(
       connection.preferredVideoStabilizationMode = .off
     }
 
-    if let session = connection.session {
-      session.beginConfiguration()
-      if #available(iOS 16.0, *) {
-        if let photo = session.outputs.compactMap({ $0 as? AVCapturePhotoOutput }).first,
-          let smallest = photo.supportedMaxPhotoDimensions.min(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
-          photo.maxPhotoDimensions = smallest
-        }
-      }
-      if session.canSetSessionPreset(.hd1280x720) {
-        session.sessionPreset = .hd1280x720
-      } else if session.canSetSessionPreset(.vga640x480) {
-        session.sessionPreset = .vga640x480
-      }
-      session.commitConfiguration()
-    }
-
-    if let device = videoFileOutput.connection(with: .video)?.inputPorts.compactMap({ $0.input as? AVCaptureDeviceInput }).first?.device {
-      let target = device.formats.first { format in
+    let device = connection.inputPorts.compactMap { $0.input as? AVCaptureDeviceInput }.first?.device
+    if let device {
+      var chosen: AVCaptureDevice.Format?
+      for format in device.formats {
         let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
         let longSide = max(Int(dims.width), Int(dims.height))
         let shortSide = min(Int(dims.width), Int(dims.height))
-        return longSide == 1280 && shortSide == 720 && format.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 && $0.minFrameRate <= 30 }
+        if longSide != 1280 || shortSide != 720 {
+          continue
+        }
+        var supports30 = false
+        for range in format.videoSupportedFrameRateRanges {
+          if range.maxFrameRate >= 30 && range.minFrameRate <= 30 {
+            supports30 = true
+          }
+        }
+        if supports30 {
+          chosen = format
+          break
+        }
       }
-      if let target {
+      if let chosen {
         do {
           try device.lockForConfiguration()
-          device.activeFormat = target
+          device.activeFormat = chosen
           let frame = CMTime(value: 1, timescale: 30)
           device.activeVideoMinFrameDuration = frame
           device.activeVideoMaxFrameDuration = frame
           device.unlockForConfiguration()
         } catch {
-          // The 720p preset stays in place when this format cannot be selected.
+          // Leave the camera on its current format if this one cannot be selected.
         }
       }
     }
 
-    guard let outputConnection = videoFileOutput.connection(with: .video) else { return }
-    if outputConnection.isVideoStabilizationSupported {
-      outputConnection.preferredVideoStabilizationMode = .off
-    }
     var available = videoFileOutput.availableVideoCodecTypes
     var waits = 0
     while available.isEmpty && waits < 20 {
@@ -93,26 +87,26 @@ const next = `  private func setVideoOptions(
       available = videoFileOutput.availableVideoCodecTypes
       waits += 1
     }
-    // my-rental-fleet-bitrate-ready-v6
+    // my-rental-fleet-bitrate-ready-v7
     let codecType = available.contains(.h264) ? AVVideoCodecType.h264 : available.first
-    guard let codecType else { return }
-    var compression: [String: Any] = [
-      AVVideoExpectedSourceFrameRateKey: 30,
-      AVVideoMaxKeyFrameIntervalKey: 30,
-    ]
-    if let videoBitrate = delegate?.videoBitrate {
-      compression[AVVideoAverageBitRateKey] = videoBitrate
+    if let codecType {
+      var compression: [String: Any] = [
+        AVVideoExpectedSourceFrameRateKey: 30,
+        AVVideoMaxKeyFrameIntervalKey: 30,
+      ]
+      if let videoBitrate = delegate?.videoBitrate {
+        compression[AVVideoAverageBitRateKey] = videoBitrate
+      }
+      if codecType == .h264 {
+        compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+      }
+      let settings: [String: Any] = [
+        AVVideoCodecKey: codecType,
+        AVVideoCompressionPropertiesKey: compression,
+      ]
+      videoFileOutput.setOutputSettings(settings, for: connection)
+      self.videoCodecType = codecType
     }
-    if codecType == .h264 {
-      compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
-    } else {
-      compression[AVVideoQualityKey] = 0.35
-    }
-    videoFileOutput.setOutputSettings([
-      AVVideoCodecKey: codecType,
-      AVVideoCompressionPropertiesKey: compression,
-    ], for: outputConnection)
-    self.videoCodecType = codecType
   }
 
 `;
