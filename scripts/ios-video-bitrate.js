@@ -5,7 +5,8 @@ const file = path.join(__dirname, '../node_modules/expo-camera/ios/Current/Camer
 if (!fs.existsSync(file)) process.exit(0);
 
 let source = fs.readFileSync(file, 'utf8');
-if (source.includes('my-rental-fleet-bitrate-ready')) process.exit(0);
+const marker = 'my-rental-fleet-bitrate-ready';
+if (source.includes(`${marker}-v2`)) process.exit(0);
 
 const start = 'videoFileOutput.startRecording(to: fileUrl, recordingDelegate: self)';
 if (!source.includes('my-rental-fleet-record') && source.includes(start)) {
@@ -19,7 +20,29 @@ if (!source.includes('my-rental-fleet-record') && source.includes(start)) {
   );
 }
 
-const codecBlocks = [
+const ready = `var available = videoFileOutput.availableVideoCodecTypes
+      var waits = 0
+      while available.isEmpty && waits < 8 {
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        available = videoFileOutput.availableVideoCodecTypes
+        waits += 1
+      }
+      // ${marker}-v2
+      let codecType = available.contains(.h264) ? AVVideoCodecType.h264 : (available.contains(.hevc) ? AVVideoCodecType.hevc : available.first)
+      if let codecType {
+        var outputSettings: [String: Any] = [AVVideoCodecKey: codecType]
+        if let videoBitrate = delegate?.videoBitrate {
+          var compression: [String: Any] = [AVVideoAverageBitRateKey: videoBitrate]
+          if codecType == .h264 {
+            compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+          }
+          outputSettings[AVVideoCompressionPropertiesKey] = compression
+        }
+        videoFileOutput.setOutputSettings(outputSettings, for: connection)
+        self.videoCodecType = codecType
+      }`;
+
+const blocks = [
   `if let codec = options.codec {
       let codecType = codec.codecType()
       if videoFileOutput.availableVideoCodecTypes.contains(codecType) {
@@ -49,9 +72,7 @@ const codecBlocks = [
         throw CameraRecordingException(options.codec?.rawValue)
       }
     }`,
-];
-
-const ready = `if let codec = options.codec {
+  `if let codec = options.codec {
       let codecType = codec.codecType()
       var available = videoFileOutput.availableVideoCodecTypes
       var waits = 0
@@ -73,9 +94,10 @@ const ready = `if let codec = options.codec {
       }
       videoFileOutput.setOutputSettings(outputSettings, for: connection)
       self.videoCodecType = codecType
-    }`;
+    }`,
+];
 
-const matched = codecBlocks.find((block) => source.includes(block));
+const matched = blocks.find((block) => source.includes(block));
 if (!matched) process.exit(0);
 source = source.replace(matched, ready);
 fs.writeFileSync(file, source);

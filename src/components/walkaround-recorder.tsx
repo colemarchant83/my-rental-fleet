@@ -468,49 +468,19 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const camera = useRef<CameraView>(null);
   const [cameraPermission, requestCamera] = useCameraPermissions();
   const [micPermission, requestMic] = useMicrophonePermissions();
-  const [opened, setOpened] = useState(false);
   const [ready, setReady] = useState(false);
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const stopping = useRef(false);
-  const markOpened = useCallback(() => setOpened(true), []);
+  const markReady = useCallback(() => setReady(true), []);
   useStayAwake();
 
   useEffect(() => {
     if (cameraPermission && !cameraPermission.granted) void requestCamera();
     if (micPermission && !micPermission.granted) void requestMic();
   }, [cameraPermission, micPermission, requestCamera, requestMic]);
-
-  useEffect(() => {
-    if (!opened) return;
-    if (Platform.OS !== 'ios') {
-      setReady(true);
-      return;
-    }
-    let live = true;
-    const prime = async () => {
-      const pending = camera.current?.recordAsync({ maxFileSize: 2_000_000, codec: 'avc1' });
-      await new Promise((resolve) => setTimeout(resolve, 350));
-      try {
-        camera.current?.stopRecording();
-      } catch {
-        // The setup clip already reached its tiny size limit.
-      }
-      await pending?.catch(() => undefined);
-      if (live) setReady(true);
-    };
-    void prime();
-    return () => {
-      live = false;
-      try {
-        camera.current?.stopRecording();
-      } catch {
-        // The camera was already closed.
-      }
-    };
-  }, [opened]);
 
   useEffect(() => {
     if (!recording) return;
@@ -564,10 +534,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
         }
       }
       try {
-        const result = await camera.current?.recordAsync({
-          maxFileSize: VIDEO_CAP,
-          codec: Platform.OS === 'ios' ? 'avc1' : undefined,
-        });
+        const result = await camera.current?.recordAsync({ maxFileSize: VIDEO_CAP });
         await saveRecording(result);
       } catch (error) {
         stopping.current = false;
@@ -581,7 +548,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   return (
     <Modal visible animationType="none" onRequestClose={onClose}>
       <View style={styles.screen}>
-        <StableCamera cameraRef={camera} onReady={markOpened} />
+        <StableCamera cameraRef={camera} onReady={markReady} />
         <View style={styles.controls}>
           {recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
           <Text style={styles.note}>{VIDEO_CAP_NOTE}</Text>
