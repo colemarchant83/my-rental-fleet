@@ -39,6 +39,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
   const [older, setOlder] = useState<LocalRental[]>([]);
   const [olderLoaded, setOlderLoaded] = useState(false);
   const [moreOnServer, setMoreOnServer] = useState(false);
+  const [shownCount, setShownCount] = useState(20);
   const [unsaved, setUnsaved] = useState<UnsavedInspection[]>([]);
   const [openRentalId, setOpenRentalId] = useState('');
 
@@ -141,6 +142,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
     setOlder([]);
     setOlderLoaded(false);
     setMoreOnServer(false);
+    setShownCount(20);
   }, [id]);
 
   useEffect(() => {
@@ -174,7 +176,8 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
     if (bOpen && !aOpen) return 1;
     return (b.createdAt || 0) - (a.createdAt || 0);
   });
-  const visibleRentals = newestFirst;
+  const visibleRentals = newestFirst.slice(0, shownCount);
+  const moreOnPhone = newestFirst.length > shownCount;
   const cardsKnown = rentals.length > 0 || olderLoaded;
   const out = cardsKnown ? machineShowsOut(vehicle, combined, id || '') : false;
   const shop = !out && (vehicle?.status === 'In the shop' || vehicle?.status === 'In Shop');
@@ -427,17 +430,22 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
           ))}
         </View>
       )}
-      {moreOnServer ? (
+      {moreOnPhone || moreOnServer ? (
         <Pressable
           style={styles.more}
           onPress={() => {
-            if (!id) return;
+            const nextCount = shownCount + 20;
+            if (!id || !moreOnServer || newestFirst.length > shownCount) {
+              setShownCount(nextCount);
+              return;
+            }
             void fetchOlderVehicleRentals(id).then(async (page) => {
               if (page.length) {
                 await rememberRentals(page);
                 setOlder((current) => mergeRentalLists(current, page));
               }
               setMoreOnServer(vehicleHistoryHasMore(id));
+              setShownCount(nextCount);
             });
           }}
         >
