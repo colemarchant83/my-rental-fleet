@@ -502,38 +502,61 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     }
   };
 
+  const saveRecording = async (result?: { uri: string }) => {
+    if (!result?.uri) throw new Error('empty');
+    setSaving(true);
+    try {
+      await onRecorded(result.uri);
+    } catch {
+      stopping.current = false;
+      setSaving(false);
+      setRecording(false);
+      setError('This video could not be saved on the device. Try again.');
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    onClose();
+  };
+
   const start = () => {
     if (!camera.current || recording || !ready) return;
     stopping.current = false;
     setError('');
     setSeconds(0);
     setRecording(true);
-    void camera.current
-      .recordAsync({
-        maxFileSize: VIDEO_CAP,
-        codec: Platform.OS === 'ios' ? 'avc1' : undefined,
-      })
-      .then(async (result) => {
-        if (!result?.uri) throw new Error('empty');
-        setSaving(true);
-        try {
-          await onRecorded(result.uri);
-        } catch {
-          stopping.current = false;
-          setSaving(false);
+    const attempt = (withCodec: boolean) => {
+      const options: { maxFileSize: number; codec?: 'avc1' } = { maxFileSize: VIDEO_CAP };
+      if (withCodec && Platform.OS === 'ios') options.codec = 'avc1';
+      return camera.current?.recordAsync(options);
+    };
+    void (async () => {
+      if (Platform.OS === 'ios' && micPermission && !micPermission.granted) {
+        const next = await requestMic();
+        if (!next.granted) {
           setRecording(false);
-          setError('This video could not be saved on the device. Try again.');
+          setError('Turn on the microphone for this app in Settings, then try the video again.');
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, 800));
-        onClose();
-      })
-      .catch(() => {
-        stopping.current = false;
-        setRecording(false);
-        setSaving(false);
-        setError('Recording could not start. Try again.');
-      });
+      }
+      try {
+        await saveRecording(await attempt(true));
+      } catch {
+        try {
+          camera.current?.stopRecording();
+        } catch {
+          // The first attempt never started.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        try {
+          await saveRecording(await attempt(false));
+        } catch {
+          stopping.current = false;
+          setRecording(false);
+          setSaving(false);
+          setError('Recording could not start. Try again.');
+        }
+      }
+    })();
   };
 
   return (
