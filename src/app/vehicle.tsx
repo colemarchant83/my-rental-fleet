@@ -116,7 +116,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
           await rememberRentals(remote);
           if (!live) return;
           setRentals((await loadRentals()).filter((rental) => rental.vehicleId === id));
-          setOlder(remote);
+          setOlder((current) => current.length ? mergeRentalLists(current, remote) : remote);
           setMoreOnServer(vehicleHistoryHasMore(id));
         } catch {
           // Keep the cards already on this phone when the server cannot be reached.
@@ -435,10 +435,8 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
           style={styles.more}
           onPress={() => {
             const nextCount = shownCount + 20;
-            if (!id || !moreOnServer || newestFirst.length > shownCount) {
-              setShownCount(nextCount);
-              return;
-            }
+            setShownCount(nextCount);
+            if (!id || !moreOnServer) return;
             void fetchOlderVehicleRentals(id).then(async (page) => {
               if (page.length) {
                 await rememberRentals(page);

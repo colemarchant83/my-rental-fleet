@@ -1543,6 +1543,7 @@ export async function fetchOpenRentals() {
 
 const historyCursor = new Map<string, QueryDocumentSnapshot>();
 const historyDone = new Map<string, boolean>();
+const historyExtended = new Map<string, boolean>();
 
 export function vehicleHistoryHasMore(vehicleId: string) {
   return historyDone.get(vehicleId) === false;
@@ -1559,30 +1560,39 @@ function rentalsFromSnap(snap: { docs: QueryDocumentSnapshot[] }, uid: string) {
 
 async function loadVehicleRentalPage(vehicleId: string, fromServer: boolean, older: boolean) {
   const uid = currentOwnerId();
-  if (!older) {
+  const keepPlace = !older && historyExtended.get(vehicleId) === true;
+  const savedCursor = keepPlace ? historyCursor.get(vehicleId) : undefined;
+  const savedDone = keepPlace ? historyDone.get(vehicleId) : undefined;
+  if (!older && !keepPlace) {
     historyCursor.delete(vehicleId);
     historyDone.delete(vehicleId);
-  } else if (historyDone.get(vehicleId) || !historyCursor.get(vehicleId)) {
+  } else if (older && (historyDone.get(vehicleId) || !historyCursor.get(vehicleId))) {
     return [] as LocalRental[];
   }
   const cursor = older ? historyCursor.get(vehicleId) : undefined;
+  const pageSize = HISTORY_ON_PHONE + 1;
   const rentalsQuery = cursor
-    ? query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), startAfter(cursor), limit(HISTORY_ON_PHONE))
-    : query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), limit(HISTORY_ON_PHONE));
+    ? query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), startAfter(cursor), limit(pageSize))
+    : query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), limit(pageSize));
+  const apply = (snap: { docs: QueryDocumentSnapshot[] }) => {
+    const extra = snap.docs.length > HISTORY_ON_PHONE;
+    const docs = extra ? snap.docs.slice(0, HISTORY_ON_PHONE) : snap.docs;
+    const last = docs[docs.length - 1];
+    if (!keepPlace) {
+      if (last) historyCursor.set(vehicleId, last);
+      historyDone.set(vehicleId, !extra);
+    } else if (savedCursor) {
+      historyCursor.set(vehicleId, savedCursor);
+      if (savedDone !== undefined) historyDone.set(vehicleId, savedDone);
+    }
+    return rentalsFromSnap({ docs }, uid);
+  };
   try {
-    const snap = await orTimeout(getDocsFromServer(rentalsQuery));
-    const last = snap.docs[snap.docs.length - 1];
-    if (last) historyCursor.set(vehicleId, last);
-    historyDone.set(vehicleId, snap.docs.length < HISTORY_ON_PHONE);
-    return rentalsFromSnap(snap, uid);
+    return apply(await orTimeout(getDocsFromServer(rentalsQuery)));
   } catch {
     if (!fromServer) {
       try {
-        const snap = await orTimeout(getDocs(rentalsQuery));
-        const last = snap.docs[snap.docs.length - 1];
-        if (last) historyCursor.set(vehicleId, last);
-        historyDone.set(vehicleId, snap.docs.length < HISTORY_ON_PHONE);
-        return rentalsFromSnap(snap, uid);
+        return apply(await orTimeout(getDocs(rentalsQuery)));
       } catch {
         // The ordered page is not on the phone. Fall through and load what is saved.
       }
@@ -1600,6 +1610,7 @@ export async function fetchVehicleRentals(vehicleId: string, fromServer = false)
 }
 
 export async function fetchOlderVehicleRentals(vehicleId: string) {
+  historyExtended.set(vehicleId, true);
   return loadVehicleRentalPage(vehicleId, true, true);
 }
 
