@@ -103,9 +103,9 @@ function WebRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
       () => {
         void finish();
       },
-    ).catch(() => {
+    ).catch((error) => {
       setRecording(false);
-      setError('Recording could not start. Try again.');
+      setError(recordFailure(error));
     });
   };
 
@@ -540,7 +540,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
       }
       try {
         await saveRecording(await attempt(true));
-      } catch {
+      } catch (first) {
         try {
           camera.current?.stopRecording();
         } catch {
@@ -549,11 +549,13 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
         await new Promise((resolve) => setTimeout(resolve, 400));
         try {
           await saveRecording(await attempt(false));
-        } catch {
+        } catch (second) {
           stopping.current = false;
           setRecording(false);
           setSaving(false);
-          setError('Recording could not start. Try again.');
+          const firstText = recordFailure(first);
+          const secondText = recordFailure(second);
+          setError(firstText === secondText ? firstText : `${firstText} ${secondText}`);
         }
       }
     })();
@@ -607,6 +609,13 @@ const StableCamera = memo(function StableCamera({
     />
   );
 });
+
+function recordFailure(error: unknown) {
+  if (error instanceof Error && error.message.trim()) return error.message.trim();
+  if (typeof error === 'string' && error.trim()) return error.trim();
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' && error.message.trim()) return error.message.trim();
+  return 'Recording could not start. Try again.';
+}
 
 function formatClock(total: number) {
   const minutes = Math.floor(total / 60);
