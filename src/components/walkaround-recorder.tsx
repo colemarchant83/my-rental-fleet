@@ -476,8 +476,21 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const stopping = useRef(false);
+  const priming = useRef(false);
+  const tooFast = useRef(false);
   const secondsRef = useRef(0);
   const markOpened = useCallback(() => setOpened(true), []);
+  const onProgress = useCallback((event: { duration: number; fileSize: number }) => {
+    if (priming.current || tooFast.current || Platform.OS !== 'ios') return;
+    if (event.duration >= 3 && event.fileSize / event.duration > 1_200_000) {
+      tooFast.current = true;
+      try {
+        camera.current?.stopRecording();
+      } catch {
+        // The recording already stopped.
+      }
+    }
+  }, []);
   useStayAwake();
 
   useEffect(() => {
@@ -498,7 +511,8 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
         if (live) setReady(true);
         return;
       }
-      for (let attempt = 0; attempt < 2; attempt += 1) {
+      priming.current = true;
+      for (let attempt = 0; attempt < 3 && live; attempt += 1) {
         const started = Date.now();
         const pending = cameraView.recordAsync({ maxFileSize: 8_000_000 });
         await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -509,6 +523,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
             // The camera was already closed.
           }
           await pending?.catch(() => undefined);
+          priming.current = false;
           return;
         }
         try {
@@ -522,6 +537,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
         const seconds = Math.max(0.4, (Date.now() - started) / 1000);
         if (size > 0 && size / seconds <= 900_000) break;
       }
+      priming.current = false;
       if (live) setReady(true);
     };
     void prime();
@@ -561,6 +577,15 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   };
 
   const saveRecording = async (result?: { uri: string }) => {
+    if (tooFast.current) {
+      tooFast.current = false;
+      stopping.current = false;
+      setSaving(false);
+      setRecording(false);
+      if (result?.uri) await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => undefined);
+      setError('The camera was still too fast, so this one was stopped after a few seconds. Tap Record and start again.');
+      return;
+    }
     if (!result?.uri) throw new Error('empty');
     setSaving(true);
     try {
@@ -579,6 +604,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const start = () => {
     if (!camera.current || recording || !ready) return;
     stopping.current = false;
+    tooFast.current = false;
     setError('');
     setSeconds(0);
     setRecording(true);
@@ -606,7 +632,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   return (
     <Modal visible animationType="none" onRequestClose={onClose}>
       <View style={styles.screen}>
-        <StableCamera cameraRef={camera} onReady={markOpened} />
+        <StableCamera cameraRef={camera} onReady={markOpened} onProgress={onProgress} />
         <View style={styles.controls}>
           {recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
           <Text style={styles.note}>{VIDEO_CAP_NOTE}</Text>
@@ -634,9 +660,11 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
 const StableCamera = memo(function StableCamera({
   cameraRef,
   onReady,
+  onProgress,
 }: {
   cameraRef: { current: CameraView | null };
   onReady: () => void;
+  onProgress: (event: { duration: number; fileSize: number }) => void;
 }) {
   return (
     <CameraView
@@ -648,6 +676,7 @@ const StableCamera = memo(function StableCamera({
       videoBitrate={4_000_000}
       videoStabilizationMode="off"
       onCameraReady={onReady}
+      onRecordingProgress={onProgress}
     />
   );
 });

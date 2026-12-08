@@ -5,122 +5,117 @@ const file = path.join(__dirname, '../node_modules/expo-camera/ios/Current/Camer
 if (!fs.existsSync(file)) process.exit(0);
 
 let source = fs.readFileSync(file, 'utf8');
-if (source.includes('my-rental-fleet-bitrate-ready-v5')) process.exit(0);
+if (source.includes('my-rental-fleet-bitrate-ready-v6')) process.exit(0);
 
-const oldAudio = `let audioSession = AVAudioSession.sharedInstance()
-    try? audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker, .allowBluetooth])
-    try? audioSession.setActive(true)
-    // my-rental-fleet-record`;
-const nextAudio = `let audioSession = AVAudioSession.sharedInstance()
+const lateAudio = `let audioSession = AVAudioSession.sharedInstance()
     try? audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker])
     if (try? audioSession.setActive(true)) == nil {
       try? audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [])
       try? audioSession.setActive(true)
     }
-    // my-rental-fleet-record`;
-if (source.includes(oldAudio)) source = source.replace(oldAudio, nextAudio);
-
-const start = 'videoFileOutput.startRecording(to: fileUrl, recordingDelegate: self)';
-if (!source.includes('my-rental-fleet-record') && source.includes(start)) {
-  source = source.replace(start, `${nextAudio}
-    videoFileOutput.startRecording(to: fileUrl, recordingDelegate: self)`);
+    // my-rental-fleet-record
+    videoFileOutput.startRecording(to: fileUrl, recordingDelegate: self)`;
+if (source.includes(lateAudio)) {
+  source = source.replace(lateAudio, 'videoFileOutput.startRecording(to: fileUrl, recordingDelegate: self)');
 }
 
-const ready = `if let device = connection.inputPorts.compactMap({ $0.input as? AVCaptureDeviceInput }).first?.device {
-        let target = device.formats.first { format in
-          let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-          return dims.width == 1280 && dims.height == 720 && format.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 }
-        }
-        if let target {
-          do {
-            try device.lockForConfiguration()
-            if device.activeFormat != target {
-              device.activeFormat = target
-            }
-            let frame = CMTime(value: 1, timescale: 30)
-            device.activeVideoMinFrameDuration = frame
-            device.activeVideoMaxFrameDuration = frame
-            device.unlockForConfiguration()
-          } catch {
-            device.unlockForConfiguration()
-          }
+const start = source.indexOf('  private func setVideoOptions(');
+const end = source.indexOf('  func fileOutput(', start);
+if (start === -1 || end === -1) process.exit(0);
+
+const next = `  private func setVideoOptions(
+    options: CameraRecordingOptions,
+    for connection: AVCaptureConnection,
+    videoFileOutput: AVCaptureMovieFileOutput
+  ) async throws {
+    let audioSession = AVAudioSession.sharedInstance()
+    try? audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker])
+    if (try? audioSession.setActive(true)) == nil {
+      try? audioSession.setCategory(.playAndRecord, mode: .default, options: [])
+      try? audioSession.setActive(true)
+    }
+
+    if let maxDuration = options.maxDuration {
+      videoFileOutput.maxRecordedDuration = CMTime(seconds: maxDuration, preferredTimescale: 1000)
+    }
+    if let maxFileSize = options.maxFileSize {
+      videoFileOutput.maxRecordedFileSize = Int64(maxFileSize)
+    }
+    if connection.isVideoStabilizationSupported {
+      connection.preferredVideoStabilizationMode = .off
+    }
+
+    if let session = connection.session {
+      session.beginConfiguration()
+      if #available(iOS 16.0, *) {
+        if let photo = session.outputs.compactMap({ $0 as? AVCapturePhotoOutput }).first,
+          let smallest = photo.supportedMaxPhotoDimensions.min(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
+          photo.maxPhotoDimensions = smallest
         }
       }
-      if let session = connection.session, session.sessionPreset != .hd1280x720, session.sessionPreset != .inputPriority, session.canSetSessionPreset(.hd1280x720) {
-        session.beginConfiguration()
+      if session.canSetSessionPreset(.hd1280x720) {
         session.sessionPreset = .hd1280x720
-        session.commitConfiguration()
+      } else if session.canSetSessionPreset(.vga640x480) {
+        session.sessionPreset = .vga640x480
       }
-      var available = videoFileOutput.availableVideoCodecTypes
-      var waits = 0
-      while available.isEmpty && waits < 20 {
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        available = videoFileOutput.availableVideoCodecTypes
-        waits += 1
+      session.commitConfiguration()
+    }
+
+    if let device = videoFileOutput.connection(with: .video)?.inputPorts.compactMap({ $0.input as? AVCaptureDeviceInput }).first?.device {
+      let target = device.formats.first { format in
+        let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        let longSide = max(Int(dims.width), Int(dims.height))
+        let shortSide = min(Int(dims.width), Int(dims.height))
+        return longSide == 1280 && shortSide == 720 && format.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 && $0.minFrameRate <= 30 }
       }
-      // my-rental-fleet-bitrate-ready-v5
-      let codecType = available.contains(.h264) ? AVVideoCodecType.h264 : (available.contains(.hevc) ? AVVideoCodecType.hevc : available.first)
-      if let codecType {
-        var outputSettings: [String: Any] = [
-          AVVideoCodecKey: codecType,
-          AVVideoWidthKey: 1280,
-          AVVideoHeightKey: 720,
-        ]
-        if let videoBitrate = delegate?.videoBitrate {
-          var compression: [String: Any] = [
-            AVVideoAverageBitRateKey: videoBitrate,
-            AVVideoExpectedSourceFrameRateKey: 30,
-            AVVideoMaxKeyFrameIntervalKey: 30,
-          ]
-          if codecType == .h264 {
-            compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
-          }
-          outputSettings[AVVideoCompressionPropertiesKey] = compression
+      if let target {
+        do {
+          try device.lockForConfiguration()
+          device.activeFormat = target
+          let frame = CMTime(value: 1, timescale: 30)
+          device.activeVideoMinFrameDuration = frame
+          device.activeVideoMaxFrameDuration = frame
+          device.unlockForConfiguration()
+        } catch {
+          // The 720p preset stays in place when this format cannot be selected.
         }
-        videoFileOutput.setOutputSettings(outputSettings, for: connection)
-        self.videoCodecType = codecType
-      }`;
-
-const blocks = [
-  `if let session = connection.session, session.sessionPreset != .hd1280x720, session.canSetSessionPreset(.hd1280x720) {
-        session.beginConfiguration()
-        session.sessionPreset = .hd1280x720
-        session.commitConfiguration()
       }
-      var available = videoFileOutput.availableVideoCodecTypes
-      var waits = 0
-      while available.isEmpty && waits < 10 {
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        available = videoFileOutput.availableVideoCodecTypes
-        waits += 1
-      }
-      // my-rental-fleet-bitrate-ready-v4`,
-];
+    }
 
-const marker = blocks.find((block) => source.includes(block));
-if (marker) {
-  const startAt = source.indexOf(marker);
-  const endMarker = 'self.videoCodecType = codecType\n      }';
-  const endAt = source.indexOf(endMarker, startAt);
-  if (endAt === -1) process.exit(0);
-  source = source.slice(0, startAt) + ready + source.slice(endAt + endMarker.length);
-  fs.writeFileSync(file, source);
-  process.exit(0);
-}
+    guard let outputConnection = videoFileOutput.connection(with: .video) else { return }
+    if outputConnection.isVideoStabilizationSupported {
+      outputConnection.preferredVideoStabilizationMode = .off
+    }
+    var available = videoFileOutput.availableVideoCodecTypes
+    var waits = 0
+    while available.isEmpty && waits < 20 {
+      try? await Task.sleep(nanoseconds: 150_000_000)
+      available = videoFileOutput.availableVideoCodecTypes
+      waits += 1
+    }
+    // my-rental-fleet-bitrate-ready-v6
+    let codecType = available.contains(.h264) ? AVVideoCodecType.h264 : available.first
+    guard let codecType else { return }
+    var compression: [String: Any] = [
+      AVVideoExpectedSourceFrameRateKey: 30,
+      AVVideoMaxKeyFrameIntervalKey: 30,
+    ]
+    if let videoBitrate = delegate?.videoBitrate {
+      compression[AVVideoAverageBitRateKey] = videoBitrate
+    }
+    if codecType == .h264 {
+      compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+    } else {
+      compression[AVVideoQualityKey] = 0.35
+    }
+    videoFileOutput.setOutputSettings([
+      AVVideoCodecKey: codecType,
+      AVVideoCompressionPropertiesKey: compression,
+    ], for: outputConnection)
+    self.videoCodecType = codecType
+  }
 
-const original = `if let codec = options.codec {
-      let codecType = codec.codecType()
-      if videoFileOutput.availableVideoCodecTypes.contains(codecType) {
-        var outputSettings: [String: Any] = [AVVideoCodecKey: codecType]
-        if let videoBitrate = delegate?.videoBitrate {
-          outputSettings[AVVideoCompressionPropertiesKey] = [AVVideoAverageBitRateKey: videoBitrate]
-        }
-        videoFileOutput.setOutputSettings(outputSettings, for: connection)
-        self.videoCodecType = codecType
-      } else {
-        throw CameraRecordingException(options.codec?.rawValue)
-      }
-    }`;
-if (!source.includes(original)) process.exit(0);
-source = source.replace(original, ready);
+`;
+
+source = source.slice(0, start) + next + source.slice(end);
 fs.writeFileSync(file, source);
