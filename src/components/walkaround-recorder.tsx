@@ -468,19 +468,49 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const camera = useRef<CameraView>(null);
   const [cameraPermission, requestCamera] = useCameraPermissions();
   const [micPermission, requestMic] = useMicrophonePermissions();
+  const [opened, setOpened] = useState(false);
   const [ready, setReady] = useState(false);
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const stopping = useRef(false);
-  const markReady = useCallback(() => setReady(true), []);
+  const markOpened = useCallback(() => setOpened(true), []);
   useStayAwake();
 
   useEffect(() => {
     if (cameraPermission && !cameraPermission.granted) void requestCamera();
     if (micPermission && !micPermission.granted) void requestMic();
   }, [cameraPermission, micPermission, requestCamera, requestMic]);
+
+  useEffect(() => {
+    if (!opened) return;
+    if (Platform.OS !== 'ios') {
+      setReady(true);
+      return;
+    }
+    let live = true;
+    const prime = async () => {
+      const pending = camera.current?.recordAsync({ maxFileSize: 2_000_000, codec: 'avc1' });
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      try {
+        camera.current?.stopRecording();
+      } catch {
+        // The setup clip already reached its tiny size limit.
+      }
+      await pending?.catch(() => undefined);
+      if (live) setReady(true);
+    };
+    void prime();
+    return () => {
+      live = false;
+      try {
+        camera.current?.stopRecording();
+      } catch {
+        // The camera was already closed.
+      }
+    };
+  }, [opened]);
 
   useEffect(() => {
     if (!recording) return;
@@ -524,11 +554,6 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     setError('');
     setSeconds(0);
     setRecording(true);
-    const attempt = (withCodec: boolean) => {
-      const options: { maxFileSize: number; codec?: 'avc1' } = { maxFileSize: VIDEO_CAP };
-      if (withCodec && Platform.OS === 'ios') options.codec = 'avc1';
-      return camera.current?.recordAsync(options);
-    };
     void (async () => {
       if (Platform.OS === 'ios' && micPermission && !micPermission.granted) {
         const next = await requestMic();
@@ -539,24 +564,16 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
         }
       }
       try {
-        await saveRecording(await attempt(true));
-      } catch (first) {
-        try {
-          camera.current?.stopRecording();
-        } catch {
-          // The first attempt never started.
-        }
-        await new Promise((resolve) => setTimeout(resolve, 400));
-        try {
-          await saveRecording(await attempt(false));
-        } catch (second) {
-          stopping.current = false;
-          setRecording(false);
-          setSaving(false);
-          const firstText = recordFailure(first);
-          const secondText = recordFailure(second);
-          setError(firstText === secondText ? firstText : `${firstText} ${secondText}`);
-        }
+        const result = await camera.current?.recordAsync({
+          maxFileSize: VIDEO_CAP,
+          codec: Platform.OS === 'ios' ? 'avc1' : undefined,
+        });
+        await saveRecording(result);
+      } catch (error) {
+        stopping.current = false;
+        setRecording(false);
+        setSaving(false);
+        setError(recordFailure(error));
       }
     })();
   };
@@ -564,7 +581,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   return (
     <Modal visible animationType="none" onRequestClose={onClose}>
       <View style={styles.screen}>
-        <StableCamera cameraRef={camera} onReady={markReady} />
+        <StableCamera cameraRef={camera} onReady={markOpened} />
         <View style={styles.controls}>
           {recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
           <Text style={styles.note}>{VIDEO_CAP_NOTE}</Text>
