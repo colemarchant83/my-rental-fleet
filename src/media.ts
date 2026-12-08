@@ -555,7 +555,7 @@ export function remoteMediaLoads(url: string, kind: 'image' | 'video') {
       img.src = url;
     });
   }
-  if (kind === 'image') {
+  if (kind === 'image' && Platform.OS !== 'android') {
     return Image.prefetch(url).then((ok) => ok !== false).catch(() => false);
   }
   return fetch(url, { method: 'HEAD' }).then((res) => res.ok).catch(() => false);

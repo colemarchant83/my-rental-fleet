@@ -856,13 +856,31 @@ async function uploadSide(side: InspectionSide, folder: string, onStep?: (side: 
   for (const spot of SPOTS) {
     const current = side.spots[spot.id] ?? { status: '' as const, note: '', photos: [] };
     const photos: PhotoRef[] = [];
-    for (const photo of current.photos) {
-      photos.push(await uploadRef(photo, `${folder}/${spot.id}`, receivedAt));
-      spots[spot.id] = { ...current, photos: [...photos, ...current.photos.slice(photos.length)] };
+    if (Platform.OS === 'android' && current.photos.length > 1) {
+      const pending = current.photos.slice();
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < pending.length) {
+          const index = cursor;
+          cursor += 1;
+          pending[index] = await uploadRef(pending[index], `${folder}/${spot.id}`, receivedAt);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, pending.length) }, () => worker()));
+      photos.push(...pending);
+    } else {
+      for (const photo of current.photos) {
+        photos.push(await uploadRef(photo, `${folder}/${spot.id}`, receivedAt));
+        spots[spot.id] = { ...current, photos: [...photos, ...current.photos.slice(photos.length)] };
+        currentSide = { ...side, spots: { ...spots } };
+        if (onStep) await onStep(currentSide);
+      }
+    }
+    spots[spot.id] = { ...current, photos };
+    if (Platform.OS === 'android') {
       currentSide = { ...side, spots: { ...spots } };
       if (onStep) await onStep(currentSide);
     }
-    spots[spot.id] = { ...current, photos };
   }
   let videoUrl = side.videoUrl;
   let videoUri = side.videoUri;
