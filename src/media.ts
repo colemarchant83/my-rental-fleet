@@ -473,10 +473,21 @@ export async function persistMedia(uri: string, fallbackExt: string) {
   const dir = `${root}fleet-media/`;
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined);
   const dest = `${dir}${Date.now()}-${Math.random().toString(36).slice(2)}.${extension(uri, fallbackExt)}`;
+  if (uri.startsWith('http://') || uri.startsWith('https://')) {
+    const result = await FileSystem.downloadAsync(uri, dest);
+    if (result.status !== 200) {
+      await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => undefined);
+      throw new Error('Could not keep this photo on the device.');
+    }
+    return result.uri;
+  }
   try {
     await FileSystem.copyAsync({ from: uri, to: dest });
     return dest;
   } catch {
+    const info = await FileSystem.getInfoAsync(uri).catch(() => null);
+    const size = info && info.exists && 'size' in info && typeof info.size === 'number' ? info.size : 0;
+    if (size > 8_000_000) throw new Error('Could not keep this photo on the device.');
     const response = await fetch(uri);
     const dataUrl = await blobToDataUrl(await response.blob());
     const base64 = dataUrl.split(',')[1] ?? '';
