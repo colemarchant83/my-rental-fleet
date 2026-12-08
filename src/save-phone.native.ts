@@ -1,7 +1,5 @@
 import { Directory, File } from 'expo-file-system';
-import type { SharedRef } from 'expo';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { createVideoPlayer } from 'expo-video';
 import { resolveStoredUri } from './media';
 
 export type PhoneSave = { relativePath: string; localUri?: string; remoteUrl?: string; text?: string };
@@ -23,45 +21,23 @@ function mediaKind(name: string) {
   return '';
 }
 
-function bytesToDataUrl(data: Uint8Array) {
-  let binary = '';
-  for (let index = 0; index < data.length; index += 4096) {
-    binary += String.fromCharCode(...data.subarray(index, index + 4096));
-  }
-  return `data:image/jpeg;base64,${btoa(binary)}`;
-}
-
-async function jpegDataUrl(source: string | SharedRef<'image'>) {
-  const context = ImageManipulator.manipulate(source, { maxWidth: 720 });
+async function photoPreview(uri: string) {
+  const context = ImageManipulator.manipulate(uri, { maxWidth: 720 });
   try {
     const image = await context.renderAsync();
     try {
       const saved = await image.saveAsync({ compress: 0.62, format: SaveFormat.JPEG });
-      const bytes = await new File(saved.uri).bytes();
-      const temp = new File(saved.uri);
-      if (temp.exists) temp.delete();
-      return bytesToDataUrl(bytes);
+      try {
+        return `data:image/jpeg;base64,${await new File(saved.uri).base64()}`;
+      } finally {
+        const temp = new File(saved.uri);
+        if (temp.exists) temp.delete();
+      }
     } finally {
       image.release();
     }
   } finally {
     context.release();
-  }
-}
-
-async function previewDataUrl(uri: string, kind: 'image' | 'video') {
-  if (kind === 'image') return jpegDataUrl(uri);
-  const player = createVideoPlayer(uri);
-  try {
-    const [thumb] = await player.generateThumbnailsAsync(1, { maxWidth: 720 });
-    if (!thumb) return '';
-    try {
-      return await jpegDataUrl(thumb);
-    } finally {
-      thumb.release();
-    }
-  } finally {
-    player.release();
   }
 }
 
@@ -98,6 +74,7 @@ export async function savePhoneFolder(
   const folder = childDir(picked, folderName);
   const missing: string[] = [];
   const previews: Record<string, string> = {};
+  const images: { relative: string; uri: string }[] = [];
   let saved = 0;
   for (const item of files) {
     const parts = item.relativePath.split('/').filter(Boolean);
@@ -108,14 +85,24 @@ export async function savePhoneFolder(
     try {
       const dest = await putFile(dir, fileName, item.localUri, item.remoteUrl);
       const kind = mediaKind(fileName);
-      const preview = kind ? await previewDataUrl(dest.uri, kind).catch(() => '') : '';
-      previews[item.relativePath] = preview || item.relativePath;
+      if (kind === 'image') images.push({ relative: item.relativePath, uri: dest.uri });
+      else previews[item.relativePath] = item.relativePath;
       saved += 1;
     } catch (error) {
       if (wasCancelled(error)) throw error;
       missing.push(piece(fileName));
     }
   }
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < images.length) {
+      const index = cursor;
+      cursor += 1;
+      const item = images[index];
+      previews[item.relative] = await photoPreview(item.uri).catch(() => item.relative);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, images.length) }, () => worker()));
   if (html) {
     const page = html(previews);
     const card = new File(folder, piece(page.name));
