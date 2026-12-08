@@ -350,11 +350,31 @@ async function saveCovers(covers: CoverPhoto[]) {
 
 const HISTORY_ON_PHONE = 20;
 
+function hasOnlyLocalMedia(rental: LocalRental) {
+  const sides = [rental.checkout, rental.checkin].filter((side): side is InspectionSide => !!side);
+  return sides.some((side) => {
+    if (isStoredFile(side.videoUri) && !side.videoUrl && !side.videoOverLimit) return true;
+    return SPOTS.some((spot) => side.spots[spot.id]?.photos.some((photo) => isStoredFile(photo.localUri) && !photo.remoteUrl));
+  });
+}
+
+async function releaseServerBackedFiles(rental: LocalRental) {
+  for (const side of [rental.checkout, rental.checkin]) {
+    if (!side) continue;
+    if (isStoredFile(side.videoUri) && (side.videoUrl || side.videoOverLimit)) await deleteStoredFile(side.videoUri).catch(() => undefined);
+    for (const spot of SPOTS) {
+      for (const photo of side.spots[spot.id]?.photos || []) {
+        if (isStoredFile(photo.localUri) && photo.remoteUrl) await deleteStoredFile(photo.localUri).catch(() => undefined);
+      }
+    }
+  }
+}
+
 async function prunePhoneRentals(rentals: LocalRental[]) {
   const keep = new Set<string>();
   const closedByVehicle = new Map<string, LocalRental[]>();
   for (const rental of rentals) {
-    if (rental.status === 'out' || rental.sync !== 'synced' || rentalHasStoredFiles(rental)) {
+    if (rental.status === 'out' || rental.sync !== 'synced' || hasOnlyLocalMedia(rental)) {
       keep.add(rental.localId);
       continue;
     }
@@ -366,8 +386,10 @@ async function prunePhoneRentals(rentals: LocalRental[]) {
     list.sort((a, b) => b.createdAt - a.createdAt);
     for (const rental of list.slice(0, HISTORY_ON_PHONE)) keep.add(rental.localId);
   }
-  const next = rentals.filter((rental) => keep.has(rental.localId));
-  return next;
+  for (const rental of rentals) {
+    if (!keep.has(rental.localId)) await releaseServerBackedFiles(rental);
+  }
+  return rentals.filter((rental) => keep.has(rental.localId));
 }
 
 function rentalFingerprint(rental: LocalRental) {
@@ -960,13 +982,6 @@ function sidePayload(side: InspectionSide) {
   };
 }
 
-function rentalHasStoredFiles(rental: LocalRental) {
-  const sides = [rental.checkout, rental.checkin].filter((side): side is InspectionSide => !!side);
-  return sides.some(
-    (side) => isStoredFile(side.videoUri) || SPOTS.some((spot) => side.spots[spot.id].photos.some((photo) => isStoredFile(photo.localUri)))
-  );
-}
-
 function sideSettled(side: InspectionSide) {
   const photosReady = SPOTS.every((spot) => side.spots[spot.id].photos.every((photo) => {
     if (!photo.localUri && !photo.remoteUrl) return true;
@@ -1150,22 +1165,23 @@ async function cacheProfilePhotos() {
 
 export async function forgetRentalsRemovedElsewhere(vehicleId: string, remote: LocalRental[]) {
   const remoteIds = new Set<string>();
-  let oldest = Number.POSITIVE_INFINITY;
   for (const rental of remote) {
     remoteIds.add(rental.localId);
     if (rental.remoteId) remoteIds.add(rental.remoteId);
-    oldest = Math.min(oldest, rental.createdAt || 0);
   }
-  const partial = remote.length >= HISTORY_ON_PHONE;
   const local = await loadRentals();
+  const dropped: LocalRental[] = [];
   const next = local.filter((rental) => {
     if (rental.vehicleId !== vehicleId) return true;
     if (!rentalIsReturned(rental)) return true;
     if (!rental.remoteId && rental.sync !== 'synced') return true;
+    if (hasOnlyLocalMedia(rental)) return true;
     if (Date.now() - (rental.createdAt || 0) < 10 * 60 * 1000) return true;
     if (remoteIds.has(rental.localId) || (!!rental.remoteId && remoteIds.has(rental.remoteId))) return true;
-    return partial && (rental.createdAt || 0) < oldest;
+    dropped.push(rental);
+    return false;
   });
+  for (const rental of dropped) await releaseServerBackedFiles(rental);
   if (next.length !== local.length) await saveRentals(next);
 }
 

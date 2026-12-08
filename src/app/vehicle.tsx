@@ -111,7 +111,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
         try {
           const remote = await fetchVehicleRentals(id, true);
           if (!live) return;
-          if (remote.length && !vehicleHistoryHasMore(id)) await forgetRentalsRemovedElsewhere(id, remote);
+          if (remote.length) await forgetRentalsRemovedElsewhere(id, remote);
           if (!live) return;
           await rememberRentals(remote);
           if (!live) return;
