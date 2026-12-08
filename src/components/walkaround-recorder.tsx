@@ -2,6 +2,7 @@ import { createElement, memo, useCallback, useEffect, useRef, useState } from 'r
 import { Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import * as FileSystem from 'expo-file-system/legacy';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { theme } from '../theme';
 import { flattenIfFragmented } from '../fix-video';
@@ -492,14 +493,35 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     }
     let live = true;
     const prime = async () => {
-      const pending = camera.current?.recordAsync({ maxFileSize: 1_500_000 });
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      try {
-        camera.current?.stopRecording();
-      } catch {
-        // The setup clip already finished.
+      const cameraView = camera.current;
+      if (!cameraView) {
+        if (live) setReady(true);
+        return;
       }
-      await pending?.catch(() => undefined);
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const started = Date.now();
+        const pending = cameraView.recordAsync({ maxFileSize: 8_000_000 });
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        if (!live) {
+          try {
+            cameraView.stopRecording();
+          } catch {
+            // The camera was already closed.
+          }
+          await pending?.catch(() => undefined);
+          return;
+        }
+        try {
+          cameraView.stopRecording();
+        } catch {
+          // The setup clip already finished.
+        }
+        const result = await pending?.catch(() => undefined);
+        const size = await fileSize(result?.uri);
+        if (result?.uri) await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => undefined);
+        const seconds = Math.max(0.4, (Date.now() - started) / 1000);
+        if (size > 0 && size / seconds <= 900_000) break;
+      }
       if (live) setReady(true);
     };
     void prime();
@@ -629,6 +651,12 @@ const StableCamera = memo(function StableCamera({
     />
   );
 });
+
+async function fileSize(uri?: string) {
+  if (!uri) return 0;
+  const info = await FileSystem.getInfoAsync(uri).catch(() => null);
+  return info && info.exists && 'size' in info && typeof info.size === 'number' ? info.size : 0;
+}
 
 function recordFailure(error: unknown) {
   if (error instanceof Error && error.message.trim()) return error.message.trim();
