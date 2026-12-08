@@ -2,7 +2,6 @@ import { createElement, memo, useCallback, useEffect, useRef, useState } from 'r
 import { Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
-import * as FileSystem from 'expo-file-system/legacy';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { theme } from '../theme';
 import { flattenIfFragmented } from '../fix-video';
@@ -542,17 +541,6 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const saveRecording = async (result?: { uri: string }) => {
     if (!result?.uri) throw new Error('empty');
     setSaving(true);
-    if (Platform.OS === 'ios' && secondsRef.current >= 8) {
-      const info = await FileSystem.getInfoAsync(result.uri).catch(() => null);
-      const size = info && info.exists && 'size' in info ? info.size : 0;
-      if (size > 0 && size / secondsRef.current > 900_000) {
-        stopping.current = false;
-        setSaving(false);
-        setRecording(false);
-        setError('That video used the phone’s high recording rate, so it was not saved. Tap Record and do the walk-around again.');
-        return;
-      }
-    }
     try {
       await onRecorded(result.uri);
     } catch {
