@@ -1,7 +1,7 @@
 import { createElement, memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
-import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import { CameraView, useCameraPermissions, useMicrophonePermissions, type VideoCodec } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { theme } from '../theme';
@@ -514,7 +514,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
       priming.current = true;
       for (let attempt = 0; attempt < 3 && live; attempt += 1) {
         const started = Date.now();
-        const pending = cameraView.recordAsync({ maxFileSize: 8_000_000 });
+        const pending = recordAtLowRate(cameraView, 8_000_000);
         await new Promise((resolve) => setTimeout(resolve, 1200));
         if (!live) {
           try {
@@ -618,7 +618,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
         }
       }
       try {
-        const result = await camera.current?.recordAsync({ maxFileSize: VIDEO_CAP });
+        const result = await recordAtLowRate(camera.current, VIDEO_CAP);
         await saveRecording(result);
       } catch (error) {
         stopping.current = false;
@@ -680,6 +680,20 @@ const StableCamera = memo(function StableCamera({
     />
   );
 });
+
+async function recordAtLowRate(camera: CameraView, maxFileSize: number) {
+  const codecs: (VideoCodec | undefined)[] = Platform.OS === 'ios' ? ['hvc1', 'avc1', undefined] : [undefined];
+  let last: unknown;
+  for (const codec of codecs) {
+    try {
+      return await camera.recordAsync(codec ? { maxFileSize, codec } : { maxFileSize });
+    } catch (error) {
+      last = error;
+      if (!recordFailure(error).toLowerCase().includes('codec')) throw error;
+    }
+  }
+  throw last;
+}
 
 async function fileSize(uri?: string) {
   if (!uri) return 0;
