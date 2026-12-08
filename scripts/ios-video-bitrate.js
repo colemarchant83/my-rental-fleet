@@ -5,8 +5,7 @@ const file = path.join(__dirname, '../node_modules/expo-camera/ios/Current/Camer
 if (!fs.existsSync(file)) process.exit(0);
 
 let source = fs.readFileSync(file, 'utf8');
-const marker = 'my-rental-fleet-bitrate-ready';
-if (source.includes(`${marker}-v2`)) process.exit(0);
+if (source.includes('my-rental-fleet-bitrate-ready-v3')) process.exit(0);
 
 const start = 'videoFileOutput.startRecording(to: fileUrl, recordingDelegate: self)';
 if (!source.includes('my-rental-fleet-record') && source.includes(start)) {
@@ -20,14 +19,19 @@ if (!source.includes('my-rental-fleet-record') && source.includes(start)) {
   );
 }
 
-const ready = `var available = videoFileOutput.availableVideoCodecTypes
+const ready = `if let session = connection.session, session.canSetSessionPreset(.hd1280x720) {
+        session.beginConfiguration()
+        session.sessionPreset = .hd1280x720
+        session.commitConfiguration()
+      }
+      var available = videoFileOutput.availableVideoCodecTypes
       var waits = 0
-      while available.isEmpty && waits < 8 {
+      while available.isEmpty && waits < 10 {
         try? await Task.sleep(nanoseconds: 150_000_000)
         available = videoFileOutput.availableVideoCodecTypes
         waits += 1
       }
-      // ${marker}-v2
+      // my-rental-fleet-bitrate-ready-v3
       let codecType = available.contains(.h264) ? AVVideoCodecType.h264 : (available.contains(.hevc) ? AVVideoCodecType.hevc : available.first)
       if let codecType {
         var outputSettings: [String: Any] = [AVVideoCodecKey: codecType]
@@ -56,45 +60,27 @@ const blocks = [
         throw CameraRecordingException(options.codec?.rawValue)
       }
     }`,
-  `if let codec = options.codec {
-      let codecType = codec.codecType()
-      if videoFileOutput.availableVideoCodecTypes.contains(codecType) {
-        var outputSettings: [String: Any] = [AVVideoCodecKey: codecType]
-        if let videoBitrate = delegate?.videoBitrate {
-          outputSettings[AVVideoCompressionPropertiesKey] = [
-            AVVideoAverageBitRateKey: videoBitrate,
-            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-          ]
-        }
-        videoFileOutput.setOutputSettings(outputSettings, for: connection)
-        self.videoCodecType = codecType
-      } else if !videoFileOutput.availableVideoCodecTypes.isEmpty {
-        throw CameraRecordingException(options.codec?.rawValue)
-      }
-    }`,
-  `if let codec = options.codec {
-      let codecType = codec.codecType()
-      var available = videoFileOutput.availableVideoCodecTypes
+  `var available = videoFileOutput.availableVideoCodecTypes
       var waits = 0
-      while !available.contains(codecType) && waits < 8 {
+      while available.isEmpty && waits < 8 {
         try? await Task.sleep(nanoseconds: 150_000_000)
         available = videoFileOutput.availableVideoCodecTypes
         waits += 1
       }
-      // my-rental-fleet-bitrate-ready
-      guard available.contains(codecType) else {
-        throw CameraRecordingException(options.codec?.rawValue)
-      }
-      var outputSettings: [String: Any] = [AVVideoCodecKey: codecType]
-      if let videoBitrate = delegate?.videoBitrate {
-        outputSettings[AVVideoCompressionPropertiesKey] = [
-          AVVideoAverageBitRateKey: videoBitrate,
-          AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-        ]
-      }
-      videoFileOutput.setOutputSettings(outputSettings, for: connection)
-      self.videoCodecType = codecType
-    }`,
+      // my-rental-fleet-bitrate-ready-v2
+      let codecType = available.contains(.h264) ? AVVideoCodecType.h264 : (available.contains(.hevc) ? AVVideoCodecType.hevc : available.first)
+      if let codecType {
+        var outputSettings: [String: Any] = [AVVideoCodecKey: codecType]
+        if let videoBitrate = delegate?.videoBitrate {
+          var compression: [String: Any] = [AVVideoAverageBitRateKey: videoBitrate]
+          if codecType == .h264 {
+            compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+          }
+          outputSettings[AVVideoCompressionPropertiesKey] = compression
+        }
+        videoFileOutput.setOutputSettings(outputSettings, for: connection)
+        self.videoCodecType = codecType
+      }`,
 ];
 
 const matched = blocks.find((block) => source.includes(block));

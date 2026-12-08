@@ -2,6 +2,7 @@ import { createElement, memo, useCallback, useEffect, useRef, useState } from 'r
 import { Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import * as FileSystem from 'expo-file-system/legacy';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { theme } from '../theme';
 import { flattenIfFragmented } from '../fix-video';
@@ -468,13 +469,15 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const camera = useRef<CameraView>(null);
   const [cameraPermission, requestCamera] = useCameraPermissions();
   const [micPermission, requestMic] = useMicrophonePermissions();
+  const [opened, setOpened] = useState(false);
   const [ready, setReady] = useState(false);
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const stopping = useRef(false);
-  const markReady = useCallback(() => setReady(true), []);
+  const secondsRef = useRef(0);
+  const markOpened = useCallback(() => setOpened(true), []);
   useStayAwake();
 
   useEffect(() => {
@@ -483,8 +486,42 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   }, [cameraPermission, micPermission, requestCamera, requestMic]);
 
   useEffect(() => {
+    if (!opened) return;
+    if (Platform.OS !== 'ios') {
+      setReady(true);
+      return;
+    }
+    let live = true;
+    const prime = async () => {
+      const pending = camera.current?.recordAsync({ maxFileSize: 1_500_000 });
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      try {
+        camera.current?.stopRecording();
+      } catch {
+        // The setup clip already finished.
+      }
+      await pending?.catch(() => undefined);
+      if (live) setReady(true);
+    };
+    void prime();
+    return () => {
+      live = false;
+      try {
+        camera.current?.stopRecording();
+      } catch {
+        // The camera was already closed.
+      }
+    };
+  }, [opened]);
+
+  useEffect(() => {
     if (!recording) return;
-    const timer = setInterval(() => setSeconds((value) => value + 1), 1000);
+    secondsRef.current = 0;
+    setSeconds(0);
+    const timer = setInterval(() => {
+      secondsRef.current += 1;
+      setSeconds(secondsRef.current);
+    }, 1000);
     return () => clearInterval(timer);
   }, [recording]);
 
@@ -505,6 +542,17 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   const saveRecording = async (result?: { uri: string }) => {
     if (!result?.uri) throw new Error('empty');
     setSaving(true);
+    if (Platform.OS === 'ios' && secondsRef.current >= 8) {
+      const info = await FileSystem.getInfoAsync(result.uri).catch(() => null);
+      const size = info && info.exists && 'size' in info ? info.size : 0;
+      if (size > 0 && size / secondsRef.current > 900_000) {
+        stopping.current = false;
+        setSaving(false);
+        setRecording(false);
+        setError('That video used the phone’s high recording rate, so it was not saved. Tap Record and do the walk-around again.');
+        return;
+      }
+    }
     try {
       await onRecorded(result.uri);
     } catch {
@@ -548,7 +596,7 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
   return (
     <Modal visible animationType="none" onRequestClose={onClose}>
       <View style={styles.screen}>
-        <StableCamera cameraRef={camera} onReady={markReady} />
+        <StableCamera cameraRef={camera} onReady={markOpened} />
         <View style={styles.controls}>
           {recording ? <Text style={styles.timer}>{formatClock(seconds)}</Text> : null}
           <Text style={styles.note}>{VIDEO_CAP_NOTE}</Text>
