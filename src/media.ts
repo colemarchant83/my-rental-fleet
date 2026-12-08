@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as FileSystem from 'expo-file-system/legacy';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Image, Platform } from 'react-native';
 
 function extension(uri: string, fallback: string) {
@@ -452,6 +453,21 @@ function blobToDataUrl(blob: Blob) {
 }
 
 /** Copy a picked photo or video into app storage so it survives a refresh and a lost signal. */
+async function fitNativePhoto(uri: string) {
+  const context = ImageManipulator.manipulate(uri, { maxWidth: 1920, maxHeight: 1920 });
+  try {
+    const image = await context.renderAsync();
+    try {
+      const saved = await image.saveAsync({ compress: 0.8, format: SaveFormat.JPEG });
+      return saved.uri;
+    } finally {
+      image.release();
+    }
+  } finally {
+    context.release();
+  }
+}
+
 export async function persistMedia(uri: string, fallbackExt: string) {
   if (Platform.OS === 'web') {
     if (typeof indexedDB === 'undefined') throw new Error('Could not keep this photo on the device.');
@@ -470,30 +486,42 @@ export async function persistMedia(uri: string, fallbackExt: string) {
   }
   const root = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
   if (!root) throw new Error('Could not keep this photo on the device.');
+  const video = fallbackExt === 'mp4' || fallbackExt === 'mov';
+  const remote = uri.startsWith('http://') || uri.startsWith('https://');
+  let source = uri;
+  let fitted = '';
+  if (!video && !remote) {
+    fitted = await fitNativePhoto(uri).catch(() => '');
+    if (fitted) source = fitted;
+  }
   const dir = `${root}fleet-media/`;
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined);
-  const dest = `${dir}${Date.now()}-${Math.random().toString(36).slice(2)}.${extension(uri, fallbackExt)}`;
-  if (uri.startsWith('http://') || uri.startsWith('https://')) {
+  const dest = `${dir}${Date.now()}-${Math.random().toString(36).slice(2)}.${video ? extension(uri, fallbackExt) : 'jpg'}`;
+  const finish = async (saved: string) => {
+    if (fitted && fitted !== saved) await FileSystem.deleteAsync(fitted, { idempotent: true }).catch(() => undefined);
+    return saved;
+  };
+  if (remote) {
     const result = await FileSystem.downloadAsync(uri, dest);
     if (result.status !== 200) {
       await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => undefined);
       throw new Error('Could not keep this photo on the device.');
     }
-    return result.uri;
+    return finish(result.uri);
   }
   try {
-    await FileSystem.copyAsync({ from: uri, to: dest });
-    return dest;
+    await FileSystem.copyAsync({ from: source, to: dest });
+    return finish(dest);
   } catch {
-    const info = await FileSystem.getInfoAsync(uri).catch(() => null);
+    const info = await FileSystem.getInfoAsync(source).catch(() => null);
     const size = info && info.exists && 'size' in info && typeof info.size === 'number' ? info.size : 0;
     if (size > 8_000_000) throw new Error('Could not keep this photo on the device.');
-    const response = await fetch(uri);
+    const response = await fetch(source);
     const dataUrl = await blobToDataUrl(await response.blob());
     const base64 = dataUrl.split(',')[1] ?? '';
     if (!base64) throw new Error('Could not keep this photo on the device.');
     await FileSystem.writeAsStringAsync(dest, base64, { encoding: FileSystem.EncodingType.Base64 });
-    return dest;
+    return finish(dest);
   }
 }
 
