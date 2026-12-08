@@ -32,7 +32,7 @@ export default function Privacy() {
         Fleet and inspection records. You may store a machine's nickname, year, make, model, VIN or boat hull number, status, and cover photo. A rental record may include the renter's name, miles or hours, fuel, notes, an issue mark, photos, a walk-around video with sound, and times. A maintenance record may include a description of the work, miles or hours, a cost, notes, receipt photos, and times.
       </Text>
       <Text style={styles.body}>
-        Times. We store the time reported by your device and, when the device connects, the time our server receives the record or file. We use those times as part of the record and to count the 365-day rental period.
+        Times. We store the time reported by your device and, when the device connects, the time our server receives the record or file. We use those times as part of the record, to count the 365-day rental period, and to decide which cards are a machine's newest 50.
       </Text>
       <Text style={styles.body}>
         Device and connection information. We receive ordinary technical data needed to run the Service, such as whether the device is online, an IP address when you contact our servers, the kind of browser or app, and the page address inside the Service. The Service does not collect GPS or precise location. It does not use advertising cookies. The website keeps you signed in, and keeps unfinished inspection drafts and not-yet-uploaded files, in the browser's local storage and a local database on the device.
@@ -51,7 +51,7 @@ export default function Privacy() {
       <Item>provide, secure, and fix the Service;</Item>
       <Item>store your fleet, inspection, and maintenance records and show them to you;</Item>
       <Item>upload files that were saved on the device while it was offline;</Item>
-      <Item>delete rental records and their photos and videos about 365 days after the server receives them;</Item>
+      <Item>delete a machine's rental records beyond its last 50, and delete rental records and their photos and videos about 365 days after the server receives them;</Item>
       <Item>look up a VIN you submit, when you ask the Service to identify a vehicle;</Item>
       <Item>send a share link or a password-reset email you request;</Item>
       <Item>send a problem notice to our support address;</Item>
@@ -69,7 +69,7 @@ export default function Privacy() {
 
       <Text style={styles.heading}>5. How long we keep information</Text>
       <Text style={styles.body}>
-        Rental records and the photos and videos attached to them are deleted from the Service about 365 days after our server receives the rental record. If the record was created offline, the period starts when the server receives it. Rental photos and videos are removed by a daily cleanup about 365 days after each file is stored, even if the app is not opened. The written rental card is removed when the account next syncs after the period. Save your own copy if you need it longer.
+        Each machine keeps its last 50 returned rental records, including the photos and videos attached to them. When a newer rental is saved and that machine already has 50, the oldest returned rental on that machine is deleted. A rental that is still out is not deleted to make room. No rental is kept longer than about 365 days after our server receives the record. If the record was created offline, the year starts when the server receives it. Photos and videos that reach the end of the year are removed by a daily cleanup, even if the app is not opened. A card past the 50, or past the year, is removed when the account next connects. Save your own copy if you need it longer.
       </Text>
       <Text style={styles.body}>
         A share link is not deleted on that schedule. It can remain available to anyone who has the link. A file someone already saved from a link is outside our systems.

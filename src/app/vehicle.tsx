@@ -346,7 +346,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
 
       <Text style={styles.section}>Rentals & inspections</Text>
       <View style={styles.keepNotice}>
-        <Text style={styles.keepNoticeText}>Rental cards, photos, and videos are deleted after one year. Save a card to files if you need to keep it.</Text>
+        <Text style={styles.keepNoticeText}>Each machine keeps its last 50 rental cards, including the photos and videos. Nothing is kept longer than one year. When a 51st rental is saved, the oldest one is deleted. Save a card to files if you need to keep it.</Text>
       </View>
       {desktop ? null : (
       <Pressable

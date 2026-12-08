@@ -95,20 +95,23 @@ export default function Terms() {
 
       <Text style={styles.heading}>8. How long we keep rental and maintenance records</Text>
       <Text style={styles.body}>
-        Rental inspection records, and the photos and videos that belong to them, are deleted from the Service about 365 days after our server receives the rental record. If the inspection was saved while the device was offline, that period starts when the device next connects and the server receives the record, not from the time shown on the device. The app tells you this before the year ends. If you need a rental record after that, you must save your own copy before the period ends. We do not promise to recover a rental record after it has been deleted.
+        Each machine keeps its last 50 returned rental records, including the photos and videos that belong to them. When a newer rental is saved and that machine already has 50, the oldest returned rental on that machine is deleted from the Service. A rental that is still out is not deleted to make room.
       </Text>
       <Text style={styles.body}>
-        Rental photos and videos are removed by a daily storage cleanup about 365 days after each file is stored, even if you do not open the app. The written rental card is removed when the account next connects after the period ends. Deletion can take a short time after day 365 because the cleanup runs once a day, and because a written card is removed on the next connection.
+        No rental is kept longer than about 365 days after our server receives the record. If the inspection was saved while the device was offline, that period starts when the device next connects and the server receives the record, not from the time shown on the device. If you need a rental record after it would be deleted, you must save your own copy before that happens. We do not promise to recover a rental record after it has been deleted.
+      </Text>
+      <Text style={styles.body}>
+        Rental photos and videos that reach the end of the year are removed by a daily storage cleanup, even if you do not open the app. A card that is past the 50, or past the year, is removed when the account next connects. Deletion can take a short time after the limit is reached because the cleanup runs once a day, and because a written card is removed on the next connection.
       </Text>
       <Text style={styles.body}>
         Maintenance records, including receipt photos, stay in the Service until you delete them, or until your account or the related machine is deleted. They are not on the rental schedule. A machine's profile photo is not deleted on that schedule either, unless you delete the machine or the account.
       </Text>
-      <Text style={styles.body}>A share link is a separate copy. The one-year cleanup does not delete a share link. Section 9 explains that.</Text>
+      <Text style={styles.body}>A share link is a separate copy. The 50-card limit and the one-year cleanup do not delete a share link. Section 9 explains that.</Text>
       <Text style={styles.body}>
         If you delete a machine, we delete that machine and the rental records, maintenance records, photos, and videos stored with it in the Service. Deletion does not erase a copy you already saved to your own phone or computer, a copy someone already downloaded, or a share link that is still open.
       </Text>
       <Text style={styles.body}>
-        We may keep a limited record of an account, a payment, a problem report, or a safety or legal matter for as long as we need it for security, tax, accounting, or legal claims. We may also keep short-lived backups until they age out. We do not promise that a backup can be used to restore a record you deleted or a rental that reached the end of the 365 days.
+        We may keep a limited record of an account, a payment, a problem report, or a safety or legal matter for as long as we need it for security, tax, accounting, or legal claims. We may also keep short-lived backups until they age out. We do not promise that a backup can be used to restore a record you deleted or a rental that was past the last 50 or the end of the 365 days.
       </Text>
 
       <Text style={styles.heading}>9. Saving and sharing a card</Text>
@@ -116,7 +119,7 @@ export default function Terms() {
         You can save a rental card or a maintenance card to your own files. You can also make a link and send it by text or email. Anyone who has the link can open that card and save the files. The link does not open the rest of your account. Treat a link like a key. Do not send it to someone who should not see the record.
       </Text>
       <Text style={styles.body}>
-        A share link does not expire on its own. It is not removed by the 365-day rental cleanup. It can remain available to anyone who has the link after the rental card itself has been deleted from your account. The link stores a copy of the card's text and the addresses of its files. If you need a link to stop working, do not rely on the one-year cleanup to do that.
+        A share link does not expire on its own. It is not removed by the 50-card limit or the 365-day rental cleanup. It can remain available to anyone who has the link after the rental card itself has been deleted from your account. The link stores a copy of the card's text and the addresses of its files. If you need a link to stop working, do not rely on either cleanup to do that.
       </Text>
       <Text style={styles.body}>
         After you export a copy, or after someone opens a link, we cannot delete that copy from the other person's phone, email, or files. You are responsible for what you send.

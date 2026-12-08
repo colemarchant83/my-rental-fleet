@@ -559,7 +559,7 @@ export async function saveRentalOnPhone(rental: LocalRental, knownMachine?: { ni
   <h1>${esc(rental.renterName || 'Renter')}</h1>
   <p>${esc(machineName)}${machine?.yearMakeModel ? ` · ${esc(machine.yearMakeModel)}` : ''}${machine?.vin ? ` · ${esc(vehicleIdLine(machine.vin))}` : ''}</p>
   <p class="muted">Out ${esc(formatDay(rental.checkout.date))}${rental.checkin ? ` · Back ${esc(formatDay(rental.checkin.date))}` : ''}</p>
-  <p class="note">This saved card stays in this folder. It is not deleted after one year. The full photos are in the check-out folder and the check-in folder.</p>
+  <p class="note">This saved card stays in this folder. It is not removed when the account keeps only the last 50, or after one year. The full photos are in the check-out folder and the check-in folder.</p>
   <div class="columns">
     ${sideBlock('Check out', rental.checkout, shown, rental.checkout.serverSavedAt || serverFallback, checkoutVideoName)}
     ${sideBlock('Check in', rental.checkin, shown, rental.checkin?.serverSavedAt, checkinVideoName, returnFuelIsLower(rental.checkout.fuel, rental.checkin?.fuel))}

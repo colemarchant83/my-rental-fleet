@@ -10,7 +10,7 @@ import { beginUpload, deleteStoredObject } from './r2';
 import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
 import { reportProblem } from './problem-report';
 import { noteInspectionSaved } from './review-prompt';
-import { ONE_YEAR_MS, rentalPastOneYear } from './retention';
+import { KEPT_RENTALS, ONE_YEAR_MS, rentalPastOneYear } from './retention';
 
 export const SPOTS = [
   { id: 'tires', label: 'Tires & wheels' },
@@ -1121,6 +1121,7 @@ async function pushRental(passed: LocalRental) {
     const storedCheckin = finalCheckin ? await releaseSide(finalCheckin) : finalCheckin;
     await writeRental(storedCheckout, storedCheckin);
   }
+  if (remoteId) void trimVehicleHistory(rental.vehicleId).catch(() => undefined);
 }
 
 async function pushCovers() {
@@ -1240,6 +1241,35 @@ async function dropRentalsDeletedElsewhere() {
 let syncing = false;
 let queued = false;
 
+async function trimVehicleHistory(vehicleId: string) {
+  const uid = currentOwnerId();
+  let cursor: QueryDocumentSnapshot | undefined;
+  let kept = 0;
+  let removed = 0;
+  const now = Date.now();
+  while (removed < 25) {
+    const rentalsQuery = cursor
+      ? query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), startAfter(cursor), limit(40))
+      : query(collection(db, 'rentals'), where('ownerId', '==', uid), where('vehicleId', '==', vehicleId), orderBy('createdAt', 'desc'), limit(40));
+    const snap = await getDocs(rentalsQuery);
+    if (snap.empty) break;
+    for (const item of snap.docs) {
+      const rental = rentalFromDoc(item.id, item.data() as Record<string, unknown>);
+      if (!rentalIsReturned(rental)) continue;
+      const started = rental.serverReceivedAt || rental.createdAt;
+      if (rentalPastOneYear(started, now) || kept >= KEPT_RENTALS) {
+        await deleteRental(rental);
+        removed += 1;
+        if (removed >= 25) break;
+      } else {
+        kept += 1;
+      }
+    }
+    if (snap.size < 40 || removed >= 25) break;
+    cursor = snap.docs[snap.docs.length - 1];
+  }
+}
+
 async function purgeExpiredRentals() {
   const stamp = await AsyncStorage.getItem('fleet-retention-checked').catch(() => null);
   if (stamp && Date.now() - Number(stamp) < 12 * 60 * 60 * 1000) return;
@@ -1264,6 +1294,12 @@ async function purgeExpiredRentals() {
     }
   }
   if (!failed) await AsyncStorage.setItem('fleet-retention-checked', String(Date.now()));
+  const vehicles = await loadCachedVehicles().catch(() => []);
+  for (const vehicle of vehicles) {
+    await trimVehicleHistory(vehicle.id).catch((error: unknown) => {
+      void reportProblem(error instanceof Error ? error.message : 'An old rental card could not be deleted.', 'retention');
+    });
+  }
 }
 
 let retryTimer: ReturnType<typeof setTimeout> | null = null;

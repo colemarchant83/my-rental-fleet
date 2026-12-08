@@ -460,7 +460,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
       {rental.checkout.notes ? <Text style={styles.notes}>Checkout notes · {formatStamp(rental.checkout.notesAt)}{'\n'}{rental.checkout.notes}</Text> : null}
       {rental.checkin?.notes ? <Text style={styles.notes}>Return notes · {formatStamp(rental.checkin.notesAt)}{'\n'}{rental.checkin.notes}</Text> : null}
       <View style={styles.keepNotice}>
-        <Text style={styles.keepNoticeText}>This card, its photos, and its videos are deleted after one year. Save it to files if you need to keep it.</Text>
+        <Text style={styles.keepNoticeText}>This card, its photos, and its videos stay with this machine's last 50 rentals, and never longer than one year. Save it to files if you need to keep it.</Text>
       </View>
       <Pressable style={styles.delete} onPress={() => setWarned(true)}>
         <Text style={styles.deleteText}>Delete this rental</Text>
