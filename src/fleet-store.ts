@@ -764,7 +764,8 @@ export async function saveCheckout(vehicleId: string, renterName: string, checko
   };
   const rentals = await loadRentals();
   await saveRentals([rental, ...rentals]);
-  await markVehiclesOutForRentals([rental]);
+  const shared = await shareRentalCard(rental);
+  await markVehiclesOutForRentals([shared]);
   void syncAll();
   noteInspectionSaved();
   return rental;
@@ -778,11 +779,16 @@ export async function saveCheckin(localId: string, checkin: InspectionSide) {
   );
   await saveRentals(next);
   const closed = next.find((rental) => rental.localId === localId);
+  if (closed) await shareRentalCard(closed);
   const stillOut = !!closed && next.some((rental) => rental.vehicleId === closed.vehicleId && !rentalIsReturned(rental));
   if (closed && !stillOut) {
     const saved = await loadCachedVehicles();
     const cleared = saved.map((vehicle) => (vehicle.id === closed.vehicleId ? { ...vehicle, status: 'Available', renterName: undefined } : vehicle));
     await saveCachedVehicles(cleared).catch(() => undefined);
+    await updateDoc(doc(db, 'vehicles', closed.vehicleId), {
+      status: 'Available',
+      renterName: deleteField(),
+    }).catch(() => undefined);
   }
   void syncAll();
   noteInspectionSaved();
@@ -993,6 +999,50 @@ function sideSettled(side: InspectionSide) {
   return photosReady && videoReady;
 }
 
+function rentalCardPayload(rental: LocalRental) {
+  const checkin = rental.checkin;
+  const closed = rental.status === 'closed' || !!checkin;
+  return {
+    vehicleId: rental.vehicleId,
+    localId: rental.localId,
+    renterName: rental.renterName,
+    checkout: sidePayload(rental.checkout),
+    checkin: checkin ? sidePayload(checkin) : null,
+    checkoutDate: formatDay(rental.checkout.date),
+    checkinDate: checkin ? formatDay(checkin.date) : null,
+    status: closed ? 'Checked In' as const : 'Checked Out' as const,
+  };
+}
+
+/** Put the rental card where the other phones can see it, before the photos and video upload. */
+async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
+  if (!(await knownOnline())) return rental;
+  const latest = (await loadRentals()).find((item) => item.localId === rental.localId) ?? rental;
+  const payload = rentalCardPayload(latest);
+  try {
+    let remoteId = latest.remoteId;
+    const serverReceivedAt = latest.serverReceivedAt;
+    if (!remoteId) {
+      const created = await addDoc(collection(db, 'rentals'), {
+        ...payload,
+        ownerId: currentOwnerId(),
+        createdAt: serverTimestamp(),
+        serverReceivedAt: serverTimestamp(),
+        deleteAfter: Date.now() + ONE_YEAR_MS,
+      });
+      remoteId = created.id;
+    } else {
+      await updateDoc(doc(db, 'rentals', remoteId), payload);
+    }
+    const rentals = await loadRentals();
+    const saved = rentals.find((item) => item.localId === latest.localId);
+    await saveRentals(rentals.map((item) => (item.localId === latest.localId ? { ...item, remoteId, serverReceivedAt, sync: item.sync === 'synced' ? item.sync : 'pending' as const } : item)));
+    return { ...(saved ?? latest), remoteId, serverReceivedAt };
+  } catch {
+    return latest;
+  }
+}
+
 async function releaseSide(side: InspectionSide): Promise<InspectionSide> {
   const spots = {} as Record<SpotId, SpotRecord>;
   for (const spot of SPOTS) {
@@ -1022,6 +1072,7 @@ async function pushRental(passed: LocalRental) {
   let rental = (await current()) ?? passed;
   await saveRentals((await loadRentals()).map((item) => (item.localId === rental.localId ? { ...item, sync: 'pending' as const, syncError: undefined } : item)));
   rental = (await current()) ?? rental;
+  if (!rental.remoteId) rental = await shareRentalCard(rental);
   const folder = `rentals/${rental.vehicleId}/${rental.localId}`;
   let checkout = rental.checkout;
   let checkin = rental.checkin;
@@ -1059,16 +1110,7 @@ async function pushRental(passed: LocalRental) {
     });
   }
   const status = beforeWrite?.checkin || checkin || beforeWrite?.status === 'closed' || rental.status === 'closed' ? 'closed' : rental.status;
-  const payload = {
-    vehicleId: rental.vehicleId,
-    localId: rental.localId,
-    renterName: rental.renterName,
-    checkout: sidePayload(checkout),
-    checkin: checkin ? sidePayload(checkin) : null,
-    checkoutDate: formatDay(checkout.date),
-    checkinDate: checkin ? formatDay(checkin.date) : null,
-    status: status === 'closed' ? 'Checked In' : 'Checked Out',
-  };
+  const payload = rentalCardPayload({ ...rental, status, checkout, checkin });
 
   let remoteId = rental.remoteId ?? beforeWrite?.remoteId;
   let serverReceivedAt = rental.serverReceivedAt ?? beforeWrite?.serverReceivedAt;
@@ -1202,6 +1244,10 @@ export async function settleVehicleRentalStatus(vehicleId: string, vehicle?: { s
     const remote = await fetchVehicleRentals(vehicleId, true);
     if (remote.length) await forgetRentalsRemovedElsewhere(vehicleId, remote);
     const openRemote = remote.filter((rental) => !rentalIsReturned(rental));
+    if (activeOpenRental(remote, vehicleId)) {
+      if (openRemote.length) await rememberRentals(openRemote);
+      return;
+    }
     if (openRemote.length) await rememberRentals(openRemote);
     const local = (await loadRentals()).filter((rental) => rental.vehicleId === vehicleId);
     if (activeOpenRental(mergeRentalLists(local, remote), vehicleId)) return;
