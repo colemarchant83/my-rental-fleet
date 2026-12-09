@@ -40,7 +40,13 @@ Docs: https://docs.expo.dev/eas/index.md
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
 
-## Before the store app
+## Uploads
 
-- Background upload is required. The installed iPhone and Android app must keep sending photos and video after the app is closed or the phone is locked. Use the phone's own background upload, not the website send in `src/r2.ts`. A file stays on the phone until that send finishes. No service or a very low battery may pause it, then it continues later.
-- The website cannot do this. Do not ship the store app with only the current website upload.
+Do not do anything that slows the uploads. Speed matters more than the send continuing after the app is closed.
+
+- A return should stay about as fast as Android, around 20 seconds, not minutes.
+- The iPhone foreground send while the app is open is the slow one. Do not put that back.
+- Use the phone's background file send in `src/r2.ts`. That is the fast one. Do not switch it to the website send.
+- Do not start a send while the walk-around camera is on screen. That can stop the recording. Wait until the camera closes, then send.
+- Do not download a photo or video again to check that it uploaded.
+- A file stays on the phone until the send finishes. No service may pause it, then it continues later.
