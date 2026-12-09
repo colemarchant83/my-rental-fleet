@@ -424,7 +424,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
                   <Text style={styles.folderStatus}>{rentalIsReturned(rental) ? 'Returned' : 'Out'}</Text>
                 </View>
                 <Text style={styles.link}>Details</Text>
-                {rental.sync !== 'synced' ? <Text style={styles.waiting} numberOfLines={4}>{rental.syncError && !quietUploadError(rental.syncError) ? rental.syncError : uploadWaitingNote}</Text> : null}
+                {rental.sync !== 'synced' ? <Text style={styles.waiting} numberOfLines={8}>{rental.syncError && !quietUploadError(rental.syncError) ? rental.syncError : uploadWaitingNote}</Text> : null}
               </View>
             </Pressable>
           ))}
