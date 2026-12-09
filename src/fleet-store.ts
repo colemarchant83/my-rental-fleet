@@ -799,9 +799,13 @@ export async function rememberCover(vehicleId: string, sourceUri: string) {
   return localUri;
 }
 
+export function quietUploadError(error?: string) {
+  return !error || /expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|unavailable|no document to update|does not exist|uploadAsync|no such file|NSURLError|Unable to upload the file|BackgroundUploadTask/i.test(error);
+}
+
 function readableSyncError(error?: string) {
-  if (!error || /expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|unavailable|no document to update|does not exist|uploadAsync|no such file/i.test(error)) return '';
-  if (/abort|did not finish/i.test(error)) return 'The video is still on this phone. Leave this screen open while it uploads.';
+  if (quietUploadError(error)) return '';
+  if (/abort|did not finish/i.test(error || '')) return 'The video is still on this phone. Leave this screen open while it uploads.';
   return error;
 }
 

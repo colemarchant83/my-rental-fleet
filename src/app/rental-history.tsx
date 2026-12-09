@@ -8,7 +8,7 @@ import { db } from '../firebase';
 import { ZoomModal } from '../components/zoom-modal';
 import { VideoPreview } from '../components/inspection-form';
 import { useDisplayUri, useCardThumb } from '../media';
-import { SPOTS, clocksDisagree, deleteRental, fetchRentalByLocalId, formatDay, formatStamp, loadCachedVehicles, loadRentals, rentalByLocalId, rentalIsReturned, returnFuelIsLower, subscribeFleet, uploadWaitingNote, type InspectionSide, type LocalRental } from '../fleet-store';
+import { SPOTS, clocksDisagree, deleteRental, fetchRentalByLocalId, formatDay, formatStamp, loadCachedVehicles, loadRentals, quietUploadError, rentalByLocalId, rentalIsReturned, returnFuelIsLower, subscribeFleet, uploadWaitingNote, type InspectionSide, type LocalRental } from '../fleet-store';
 import { buildRentalCard, deliverRentalFile, saveRentalOnPhone } from '../save-card';
 import { cardReadyToShare, handOffShareLink, publishShareLink } from '../share-link';
 import { theme } from '../theme';
@@ -233,7 +233,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
       {rental.checkin && clocksDisagree(rental.checkin.savedAt, rental.checkin.serverSavedAt) ? <Text style={styles.mismatch}>Phone time does not match the server. Inspection may have been done offline.</Text> : null}
       {rental.sync !== 'synced' ? (
         <Text style={styles.waiting}>
-          {rental.syncError && !/expo-file-system|native dependencies|Could not read the saved photo|client is offline|Failed to get document|does not exist|uploadAsync|no such file/i.test(rental.syncError)
+          {rental.syncError && !quietUploadError(rental.syncError)
             ? rental.syncError
             : uploadWaitingNote}
         </Text>

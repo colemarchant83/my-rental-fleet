@@ -1,6 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { FileSystemSessionType } from 'expo-file-system/legacy';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { readStoredBlob } from './media';
 import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
 
@@ -113,6 +112,20 @@ export function beginUpload(localUri: string, key: string, contentType: string) 
   return job;
 }
 
+function phoneUploadFailed(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /NSURLError|Unable to upload the file|BackgroundUploadTask/i.test(message);
+}
+
+function putPhoneFile(localUri: string, endpoint: string, contentType: string, sessionType: FileSystem.FileSystemSessionType) {
+  return FileSystem.uploadAsync(endpoint, localUri, {
+    httpMethod: 'PUT',
+    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+    sessionType,
+    headers: { 'Content-Type': contentType },
+  });
+}
+
 export async function uploadFile(localUri: string, key: string, contentType: string, signal?: AbortSignal): Promise<string> {
   if (!SIGNER) {
     throw new Error('Media storage is not connected yet.');
@@ -131,12 +144,16 @@ export async function uploadFile(localUri: string, key: string, contentType: str
     return uploaded.startsWith('http') ? uploaded : `${SIGNER}/media/${key}`;
   }
 
-  const result = await FileSystem.uploadAsync(endpoint, localUri, {
-    httpMethod: 'PUT',
-    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-    sessionType: FileSystemSessionType.BACKGROUND,
-    headers: { 'Content-Type': contentType },
-  });
+  const background = FileSystem.FileSystemSessionType.BACKGROUND;
+  const foreground = FileSystem.FileSystemSessionType.FOREGROUND;
+  const session = Platform.OS === 'ios' && AppState.currentState === 'active' ? foreground : background;
+  let result;
+  try {
+    result = await putPhoneFile(localUri, endpoint, contentType, session);
+  } catch (error) {
+    if (Platform.OS !== 'ios' || session === foreground || !phoneUploadFailed(error)) throw error;
+    result = await putPhoneFile(localUri, endpoint, contentType, foreground);
+  }
 
   if (result.status !== 200 && result.status !== 201) {
     throw new Error(`Media upload failed (${result.status})`);
