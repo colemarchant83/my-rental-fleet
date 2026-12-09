@@ -189,9 +189,7 @@ export function stampNow() {
   return new Date().toISOString();
 }
 
-export const uploadWaitingNote = Platform.OS === 'ios'
-  ? 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. You can leave the app. The upload continues. If this was done offline, the upload happens when the internet connection is back.'
-  : 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. If this was done offline, the upload happens when the internet connection is back.';
+export const uploadWaitingNote = 'Files are saved on this phone. This notice goes away when the photos and video are uploaded to storage. If this was done offline, the upload happens when the internet connection is back.';
 
 export function clocksDisagree(phone?: string, server?: string) {
   if (!phone || !server) return false;
