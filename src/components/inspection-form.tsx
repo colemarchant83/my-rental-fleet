@@ -133,6 +133,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
     }
     patchSpot(spotId, { photos: [...sideRef.current.spots[spotId].photos, ...saved].slice(0, 4) });
     for (const photo of saved) {
+      if (Platform.OS === 'ios') continue;
       void beginUpload(photo.localUri, `captures/${photo.id}.jpg`, contentTypeFor(photo.localUri))
         .then((remoteUrl) => {
           const spot = sideRef.current.spots[spotId];
@@ -227,7 +228,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
         })
         .catch(() => undefined);
     };
-    if (Platform.OS === 'android') {
+    if (Platform.OS !== 'web') {
       setTimeout(send, 1200);
       return;
     }

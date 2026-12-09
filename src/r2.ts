@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { readStoredBlob } from './media';
 import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
 
@@ -98,6 +98,37 @@ function canChunkUploads() {
 
 const inflight = new Map<string, Promise<string>>();
 
+let walkaroundOpen = false;
+const walkaroundHoldListeners = new Set<() => void>();
+
+/** The walk-around camera is on screen. File sends wait so a background upload does not stop the recording. */
+export function setWalkaroundUploadHold(open: boolean) {
+  const wasOpen = walkaroundOpen;
+  walkaroundOpen = open;
+  if (wasOpen && !open) walkaroundHoldListeners.forEach((listener) => listener());
+}
+
+export function walkaroundUploadHeld() {
+  return walkaroundOpen;
+}
+
+export function onWalkaroundUploadHoldReleased(listener: () => void) {
+  walkaroundHoldListeners.add(listener);
+  return () => walkaroundHoldListeners.delete(listener);
+}
+
+function waitUntilWalkaroundClosed() {
+  if (Platform.OS !== 'ios' || !walkaroundOpen) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const timer = setInterval(() => {
+      if (!walkaroundOpen) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 300);
+  });
+}
+
 /** One send per file. A second request for the same file waits for the first instead of starting over.
  * Store app: replace this website send with the phone's background upload so it continues after the app is closed or the phone is locked. */
 export function beginUpload(localUri: string, key: string, contentType: string) {
@@ -146,7 +177,8 @@ export async function uploadFile(localUri: string, key: string, contentType: str
 
   const background = FileSystem.FileSystemSessionType.BACKGROUND;
   const foreground = FileSystem.FileSystemSessionType.FOREGROUND;
-  const session = Platform.OS === 'ios' && AppState.currentState === 'active' ? foreground : background;
+  await waitUntilWalkaroundClosed();
+  const session = background;
   let result;
   try {
     result = await putPhoneFile(localUri, endpoint, contentType, session);

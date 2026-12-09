@@ -6,7 +6,7 @@ import { addDoc, collection, deleteDoc, deleteField, doc, getDoc, getDocs, getDo
 import { auth, db } from './firebase';
 import { currentOwnerId } from './account';
 import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, persistMedia, remoteMediaLoads, resolveStoredUri } from './media';
-import { beginUpload, deleteStoredObject } from './r2';
+import { beginUpload, deleteStoredObject, onWalkaroundUploadHoldReleased, walkaroundUploadHeld } from './r2';
 import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
 import { reportProblem } from './problem-report';
 import { noteInspectionSaved } from './review-prompt';
@@ -1319,6 +1319,10 @@ export async function syncAll() {
     queued = true;
     return;
   }
+  if (walkaroundUploadHeld()) {
+    retrySyncSoon();
+    return;
+  }
   try {
     currentOwnerId();
   } catch {
@@ -1370,6 +1374,10 @@ export async function syncAll() {
     if (heldSync) releaseUploadService();
   }
 }
+
+onWalkaroundUploadHoldReleased(() => {
+  void syncAll();
+});
 
 export function watchConnection() {
   const unsub = NetInfo.addEventListener((state) => {

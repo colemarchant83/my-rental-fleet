@@ -6,6 +6,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { theme } from '../theme';
 import { flattenIfFragmented } from '../fix-video';
+import { setWalkaroundUploadHold } from '../r2';
 
 const VIDEO_CAP = 99_000_000;
 const VIDEO_CAP_NOTE = 'Recording stops automatically at 100 MB.';
@@ -492,6 +493,11 @@ function NativeRecorder({ onClose, onRecorded }: Omit<Props, 'visible'>) {
     }
   }, []);
   useStayAwake();
+
+  useEffect(() => {
+    setWalkaroundUploadHold(true);
+    return () => setWalkaroundUploadHold(false);
+  }, []);
 
   useEffect(() => {
     if (cameraPermission && !cameraPermission.granted) void requestCamera();
