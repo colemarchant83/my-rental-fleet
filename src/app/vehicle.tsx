@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { currentOwnerId } from '../account';
-import { formatDay, formatStamp, isOutStatus, loadCachedVehicles, loadCovers, loadRentals, fetchOlderVehicleRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, activeOpenRental, machineShowsOut, mergeRentalLists, openRentalFor, quietUploadError, rememberCover, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleHistoryHasMore, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../fleet-store';
+import { formatDay, formatStamp, isOutStatus, loadCachedVehicles, loadCovers, loadRentals, fetchOlderVehicleRentals, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, activeOpenRental, machineShowsOut, mergeRentalLists, openRentalFor, quietUploadError, rememberCover, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleHistoryHasMore, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../fleet-store';
 import { useDisplayUri, warmDisplayUri } from '../media';
 import { theme } from '../theme';
 import { unsavedForVehicle, type UnsavedInspection } from '../unsaved';
@@ -114,6 +114,12 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
           if (remote.length) await forgetRentalsRemovedElsewhere(id, remote);
           if (!live) return;
           await rememberRentals(remote);
+          if (!live) return;
+          const openEverywhere = await fetchOpenRentals();
+          if (openEverywhere) {
+            const openHere = openEverywhere.filter((rental) => rental.vehicleId === id);
+            if (openHere.length) await rememberRentals(openHere);
+          }
           if (!live) return;
           setRentals((await loadRentals()).filter((rental) => rental.vehicleId === id));
           setOlder((current) => current.length ? mergeRentalLists(current, remote) : remote);

@@ -500,9 +500,14 @@ export function rentalIsReturned(rental: { status?: string; checkin?: unknown })
   return rental.status === 'closed' || !!rental.checkin;
 }
 
-/** A return saved on this phone that has not reached the server yet. The machine is available even if its saved status still says out. */
-export function pendingLocalReturn(rentals: { vehicleId?: string; status?: string; sync?: string; checkin?: unknown }[], vehicleId: string) {
-  return rentals.some((rental) => rental.vehicleId === vehicleId && rentalIsReturned(rental) && rental.sync !== 'synced');
+/** A return saved on this phone that has not reached the server yet, and no newer checkout is already on the phone. */
+export function pendingLocalReturn(rentals: { vehicleId?: string; status?: string; sync?: string; checkin?: unknown; createdAt?: number }[], vehicleId: string) {
+  let newestOpen = 0;
+  for (const rental of rentals) {
+    if (rental.vehicleId !== vehicleId || rentalIsReturned(rental)) continue;
+    newestOpen = Math.max(newestOpen, rental.createdAt || 0);
+  }
+  return rentals.some((rental) => rental.vehicleId === vehicleId && rentalIsReturned(rental) && rental.sync !== 'synced' && (rental.createdAt || 0) >= newestOpen);
 }
 
 /** An older checkout does not keep the machine out once a later rental for that machine was returned. */
@@ -564,7 +569,8 @@ function coveredByReturned(rental: LocalRental, others: LocalRental[]) {
   const day = rental.checkout?.date || '';
   if (name && day && others.some((other) => other !== rental && rentalIsReturned(other) && other.renterName.trim().toLowerCase() === name && (other.checkout?.date || '') === day)) return true;
   const newestReturn = others.reduce((max, other) => other !== rental && other.vehicleId === rental.vehicleId && rentalIsReturned(other) ? Math.max(max, other.createdAt || 0) : max, 0);
-  return newestReturn > 0 && (rental.createdAt || 0) <= newestReturn;
+  if (!rental.createdAt) return false;
+  return newestReturn > 0 && rental.createdAt <= newestReturn;
 }
 
 function keptLocal(uri?: string) {
@@ -1256,6 +1262,13 @@ export async function settleVehicleRentalStatus(vehicleId: string, vehicle?: { s
       await rememberRentals(again.filter((rental) => !rentalIsReturned(rental) && activeOpenRental(again, vehicleId)?.localId === rental.localId));
       return;
     }
+    const openEverywhere = await fetchOpenRentals();
+    if (openEverywhere === null) return;
+    const openHere = openEverywhere.filter((rental) => rental.vehicleId === vehicleId);
+    if (openHere.length) {
+      await rememberRentals(openHere);
+      if (activeOpenRental(openHere, vehicleId)) return;
+    }
     const fresh = await getDoc(doc(db, 'vehicles', vehicleId));
     if ((fresh.get('status') || '') !== startedStatus || (fresh.get('renterName') || '') !== startedRenter) return;
     if (shop) {
@@ -1384,6 +1397,13 @@ export async function syncAll() {
       if (!net || net.isConnected === false) {
         retrySyncSoon();
         return;
+      }
+      const openCards = await loadRentals();
+      for (const rental of openCards) {
+        if (rentalIsReturned(rental)) continue;
+        const active = activeOpenRental(openCards, rental.vehicleId);
+        if (!active || active.localId !== rental.localId) continue;
+        await shareRentalCard(rental);
       }
       await pushCovers();
       await cacheProfilePhotos();
@@ -1558,7 +1578,6 @@ export function watchRemoteRentals() {
 }
 
 export async function reconcilePhoneRentals(remoteOpen: LocalRental[]) {
-  if (syncing) return loadRentals();
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const local = await loadRentals();
   const stored = await storeRentalsIfChanged(local, mergeRentalLists(local, remoteOpen));
