@@ -385,14 +385,14 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
             addedAt={rental.checkout.videoAddedAt}
             sha={rental.checkout.videoSha256}
             serverAt={rental.checkout.videoServerAddedAt}
-            uri={deleting ? undefined : rental.checkout.videoUri || rental.checkout.videoUrl}
+            uri={deleting ? undefined : rental.checkout.videoUrl || rental.checkout.videoUri}
           />
           <VideoColumn
             title="Check in"
             addedAt={rental.checkin?.videoAddedAt}
             sha={rental.checkin?.videoSha256}
             serverAt={rental.checkin?.videoServerAddedAt}
-            uri={deleting ? undefined : rental.checkin?.videoUri || rental.checkin?.videoUrl}
+            uri={deleting ? undefined : rental.checkin?.videoUrl || rental.checkin?.videoUri}
           />
         </View>
       ) : (
@@ -402,7 +402,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
           <Text style={styles.videoTitle}>Check out</Text>
           <Text style={styles.stampLine}>{formatStamp(rental.checkout.videoAddedAt)}{rental.checkout.videoSha256 ? ` · File ${rental.checkout.videoSha256.slice(0, 8)}` : ''}</Text>
           {rental.checkout.videoServerAddedAt ? <Text style={styles.stampLine}>Server received this video {formatStamp(rental.checkout.videoServerAddedAt)}</Text> : null}
-          {deleting ? null : <VideoPreview uri={rental.checkout.videoUri || rental.checkout.videoUrl} />}
+          {deleting ? null : <VideoPreview uri={rental.checkout.videoUrl || rental.checkout.videoUri} />}
         </View>
       ) : null}
       {rental.checkin?.videoUri || rental.checkin?.videoUrl ? (
@@ -410,7 +410,7 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
           <Text style={styles.videoTitle}>Check in</Text>
           <Text style={styles.stampLine}>{formatStamp(rental.checkin.videoAddedAt)}{rental.checkin.videoSha256 ? ` · File ${rental.checkin.videoSha256.slice(0, 8)}` : ''}</Text>
           {rental.checkin.videoServerAddedAt ? <Text style={styles.stampLine}>Server received this video {formatStamp(rental.checkin.videoServerAddedAt)}</Text> : null}
-          {deleting ? null : <VideoPreview uri={rental.checkin.videoUri || rental.checkin.videoUrl} />}
+          {deleting ? null : <VideoPreview uri={rental.checkin.videoUrl || rental.checkin.videoUri} />}
         </View>
       ) : null}
         </>

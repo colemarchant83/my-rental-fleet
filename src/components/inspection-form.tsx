@@ -401,14 +401,14 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       {checkout?.videoUri || checkout?.videoUrl ? (
         <View>
           <Text style={styles.compareLabel}>Checkout video</Text>
-          <VideoPreview uri={checkout.videoUri || checkout.videoUrl} />
+          <VideoPreview uri={checkout.videoUrl || checkout.videoUri} />
         </View>
       ) : null}
       <Text style={styles.help}>Recording stops automatically at 100 MB so the video can be uploaded.</Text>
       <Pressable style={styles.videoBtn} onPress={() => { primeWalkaroundCamera(); setVideoOpen(true); }}>
         <Text style={styles.videoBtnText}>{side.videoUri ? 'Replace Walk-around Video' : 'Record Walk-around Video'}</Text>
       </Pressable>
-      {side.videoUri ? <VideoPreview uri={side.videoUri} /> : null}
+      {side.videoUrl || side.videoUri ? <VideoPreview uri={side.videoUrl || side.videoUri} /> : null}
       {side.videoUri && side.videoAddedAt ? <Text style={styles.count}>Recorded {formatStamp(side.videoAddedAt)}</Text> : null}
 
       <Text style={styles.label}>Overall notes (optional)</Text>
