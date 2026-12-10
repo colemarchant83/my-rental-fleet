@@ -623,7 +623,8 @@ function coveredByReturned(rental: LocalRental, others: LocalRental[]) {
   if (rentalIsReturned(rental)) return false;
   const name = rental.renterName.trim().toLowerCase();
   const day = rental.checkout?.date || '';
-  if (name && day && others.some((other) => other !== rental && rentalIsReturned(other) && other.renterName.trim().toLowerCase() === name && (other.checkout?.date || '') === day)) return true;
+  const stamp = rental.checkout?.savedAt || '';
+  if (stamp && name && day && others.some((other) => other !== rental && other.vehicleId === rental.vehicleId && rentalIsReturned(other) && other.renterName.trim().toLowerCase() === name && (other.checkout?.date || '') === day && (other.checkout?.savedAt || '') === stamp)) return true;
   const newestReturn = others.reduce((max, other) => other !== rental && other.vehicleId === rental.vehicleId && rentalIsReturned(other) ? Math.max(max, rentalEventTime(other)) : max, 0);
   const when = rentalEventTime(rental);
   if (!when) return false;
