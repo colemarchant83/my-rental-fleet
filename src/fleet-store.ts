@@ -856,7 +856,7 @@ async function uploadRef(ref: PhotoRef, folder: string, receivedAt?: string) {
     return { ...ref, localUri, remoteUrl, serverAddedAt: ref.serverAddedAt || receivedAt };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Upload failed';
-    lastUploadError = /Could not read the saved photo/i.test(message)
+    lastUploadError = /Could not read the saved photo|does not match this phone/i.test(message)
       ? 'A photo is still on this phone. It will be sent again. Nothing was deleted.'
       : message;
     return { ...ref, localUri };
@@ -953,7 +953,7 @@ async function uploadSide(side: InspectionSide, folder: string, onStep?: (side: 
           videoServerAddedAt = side.videoServerAddedAt || await serverNow() || receivedAt;
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Upload failed';
-          lastUploadError = /Could not read the saved photo|does not exist|uploadAsync/i.test(message)
+          lastUploadError = /Could not read the saved photo|does not exist|uploadAsync|does not match this phone/i.test(message)
             ? 'A video is still on this phone. It will be sent again. Nothing was deleted.'
             : message;
           if (/413/.test(message)) {

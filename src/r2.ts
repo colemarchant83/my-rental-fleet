@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
-import { readStoredBlob } from './media';
+import { mediaByteSize, readStoredBlob } from './media';
 import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
 
 // Uploads go through a Cloudflare Worker. The R2 key never lives in the app.
@@ -157,6 +157,26 @@ function putPhoneFile(localUri: string, endpoint: string, contentType: string, s
   });
 }
 
+async function storedFileMatches(localUri: string, remoteUrl: string) {
+  const localSize = await mediaByteSize(localUri);
+  if (!localSize) return false;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(remoteUrl, { method: 'HEAD' });
+      const remoteSize = Number(response.headers.get('content-length') || 0);
+      if (response.ok && remoteSize === localSize) return true;
+    } catch {
+    }
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+  }
+  return false;
+}
+
+async function acceptedUpload(localUri: string, remoteUrl: string) {
+  if (await storedFileMatches(localUri, remoteUrl)) return remoteUrl;
+  throw new Error('The stored file does not match this phone.');
+}
+
 export async function uploadFile(localUri: string, key: string, contentType: string, signal?: AbortSignal): Promise<string> {
   if (!SIGNER) {
     throw new Error('Media storage is not connected yet.');
@@ -169,10 +189,10 @@ export async function uploadFile(localUri: string, key: string, contentType: str
     if (!file.body.size) throw new Error('Could not read the saved photo.');
     if (file.body.size > 20 * 1024 * 1024 && (await canChunkUploads())) {
       const multipart = await uploadMultipart(key, file.body, file.type);
-      if (multipart) return multipart;
+      if (multipart) return acceptedUpload(localUri, multipart);
     }
     const uploaded = await putBlob(endpoint, file.body, file.type);
-    return uploaded.startsWith('http') ? uploaded : `${SIGNER}/media/${key}`;
+    return acceptedUpload(localUri, uploaded.startsWith('http') ? uploaded : `${SIGNER}/media/${key}`);
   }
 
   const background = FileSystem.FileSystemSessionType.BACKGROUND;
@@ -192,7 +212,7 @@ export async function uploadFile(localUri: string, key: string, contentType: str
   }
 
   const uploaded = result.body?.trim();
-  return uploaded && uploaded.startsWith('http') ? uploaded : `${SIGNER}/media/${key}`;
+  return acceptedUpload(localUri, uploaded && uploaded.startsWith('http') ? uploaded : `${SIGNER}/media/${key}`);
 }
 
 function deleteOnce(remoteUrl: string) {
