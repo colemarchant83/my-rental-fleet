@@ -279,16 +279,25 @@ export function isOutStatus(status?: string) {
 }
 
 const FUEL_LEVEL: Record<string, number> = {
-  Empty: 0,
+  empty: 0,
+  '1/4': 1,
   '1/4 tank': 1,
+  '1/2': 2,
   '1/2 tank': 2,
+  '3/4': 3,
   '3/4 tank': 3,
-  Full: 4,
+  full: 4,
 };
 
+function fuelRank(value?: string) {
+  const text = (value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!text || text === 'not recorded') return undefined;
+  return FUEL_LEVEL[text];
+}
+
 export function returnFuelIsLower(out?: string, back?: string) {
-  const left = FUEL_LEVEL[out || ''];
-  const right = FUEL_LEVEL[back || ''];
+  const left = fuelRank(out);
+  const right = fuelRank(back);
   if (left === undefined || right === undefined) return false;
   return right < left;
 }
@@ -662,6 +671,7 @@ function mergeSide(primary?: InspectionSide, secondary?: InspectionSide) {
     spots,
     videoUri: keptLocal(primary.videoUri) || keptLocal(secondary.videoUri) || primary.videoUri || secondary.videoUri,
     videoUrl: primary.videoUrl || secondary.videoUrl,
+    fuel: fuelRank(primary.fuel) !== undefined ? primary.fuel : fuelRank(secondary.fuel) !== undefined ? secondary.fuel : primary.fuel || secondary.fuel,
   };
 }
 

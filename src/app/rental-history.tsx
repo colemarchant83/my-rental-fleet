@@ -515,6 +515,11 @@ export default function RentalHistory({ localId: localIdProp, onBack }: { localI
 
 type StampedPhoto = { localUri?: string; remoteUrl?: string; addedAt?: string; serverAddedAt?: string };
 
+function recordedFuel(local?: string, remote?: string) {
+  const real = (value?: string) => value && value.trim() && value.trim().toLowerCase() !== 'not recorded' ? value : '';
+  return real(local) || real(remote) || local || remote || 'Not recorded';
+}
+
 function withRemoteMedia(local: LocalRental, remote: LocalRental): LocalRental {
   const fill = (side: InspectionSide, stored?: InspectionSide): InspectionSide => {
     if (!stored) return side;
@@ -529,7 +534,12 @@ function withRemoteMedia(local: LocalRental, remote: LocalRental): LocalRental {
       }) : saved;
       spots[spot.id] = { ...current, status: current.status || stored.spots[spot.id]?.status || '', photos };
     }
-    return { ...side, videoUrl: side.videoUrl || stored.videoUrl, spots };
+    return {
+      ...side,
+      fuel: recordedFuel(side.fuel, stored.fuel),
+      videoUrl: side.videoUrl || stored.videoUrl,
+      spots,
+    };
   };
   return {
     ...local,
@@ -693,7 +703,7 @@ function Reading({ outLabel, inLabel, out, back, returned, low }: { outLabel: st
       </View>
       <View style={styles.sideCol}>
         <Text style={styles.statLabel}>{inLabel}</Text>
-        <Text style={[styles.readingValue, low && returned && styles.readingLow]}>{returned ? shown(back) : '—'}</Text>
+        <Text style={[styles.readingValue, low && returned ? styles.readingLow : null]}>{returned ? shown(back) : '—'}</Text>
       </View>
     </View>
   );
@@ -769,7 +779,7 @@ const styles = StyleSheet.create({
   readings: { backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.line, padding: 12, marginTop: 14, marginBottom: 12 },
   reading: { marginTop: 8 },
   readingValue: { color: theme.text, fontWeight: '700', fontSize: 16, marginTop: 2 },
-  readingLow: { color: theme.danger },
+  readingLow: { color: '#b42318', fontWeight: '800' },
   statLabel: { color: theme.muted, fontSize: 12 },
   statValue: { color: theme.text, fontWeight: '700', marginTop: 2 },
   section: { fontSize: 20, fontWeight: '800', color: theme.text, marginTop: 20, marginBottom: 8 },

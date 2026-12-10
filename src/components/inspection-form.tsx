@@ -264,7 +264,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
         <View style={styles.col}>
           <Text style={styles.label}>Fuel level</Text>
           <Pressable style={styles.input} onPress={() => setFuelOpen((open) => !open)}>
-            <Text style={[styles.inputText, lowFuel && styles.lowFuel]}>{side.fuel}</Text>
+            <Text style={[styles.inputText, lowFuel ? styles.lowFuel : null]}>{side.fuel}</Text>
           </Pressable>
         </View>
       </View>
@@ -275,7 +275,7 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
             const lower = !isOut && returnFuelIsLower(checkout?.fuel, level);
             return (
               <Pressable key={level} style={styles.menuItem} onPress={() => { patch({ fuel: level }); setFuelOpen(false); }}>
-                <Text style={[styles.inputText, lower && styles.lowFuel]}>{chosen ? '✓  ' : '    '}{level}</Text>
+                <Text style={[styles.inputText, lower ? styles.lowFuel : null]}>{chosen ? '✓  ' : '    '}{level}</Text>
               </Pressable>
             );
           })}
@@ -1087,7 +1087,7 @@ const styles = StyleSheet.create({
   help: { color: theme.muted, marginTop: 4, marginBottom: 8, lineHeight: 20 },
   input: { backgroundColor: theme.input, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 14, color: theme.text, fontSize: 16 },
   inputText: { color: theme.text, fontSize: 16 },
-  lowFuel: { color: theme.danger, fontWeight: '800' },
+  lowFuel: { color: '#b42318', fontWeight: '800' },
   notes: { minHeight: 90, textAlignVertical: 'top' },
   row: { flexDirection: 'row', gap: 10 },
   col: { flex: 1 },
