@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { currentOwnerId } from '../account';
-import { formatDay, formatStamp, isOutStatus, loadCachedVehicles, loadCovers, loadRentals, fetchOlderVehicleRentals, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, activeOpenRental, machineShowsOut, mergeRentalLists, openRentalFor, preferCurrentReturn, quietUploadError, rememberCover, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleHistoryHasMore, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../fleet-store';
+import { formatDay, formatStamp, isOutStatus, loadCachedVehicles, loadCovers, loadRentals, fetchOlderVehicleRentals, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, activeOpenRental, machineShowsOut, markVehiclesOutForRentals, mergeRentalLists, openRentalFor, preferCurrentReturn, quietUploadError, rememberCover, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleHistoryHasMore, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../fleet-store';
 import { useDisplayUri, warmDisplayUri } from '../media';
 import { theme } from '../theme';
 import { removeInspectionDraft, unsavedForVehicle, type UnsavedInspection } from '../unsaved';
@@ -178,6 +178,11 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
 
   const combined = mergeRentalLists(rentals, older);
   const open = activeOpenRental(combined, id || '');
+  useEffect(() => {
+    if (!open?.vehicleId) return;
+    if (isOutStatus(vehicle?.status) && vehicle?.renterName === open.renterName) return;
+    void markVehiclesOutForRentals([open]);
+  }, [open?.localId, open?.renterName, open?.vehicleId, vehicle?.renterName, vehicle?.status]);
   const newestFirst = [...combined].sort((a, b) => {
     const aOpen = !rentalIsReturned(a);
     const bOpen = !rentalIsReturned(b);

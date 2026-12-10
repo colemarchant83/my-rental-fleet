@@ -60,7 +60,10 @@ export function HomeButton() {
   return (
     <Pressable
       hitSlop={8}
-      onPress={() => router.replace('/')}
+      onPress={() => {
+        if (router.canDismiss()) router.dismissTo('/');
+        else router.navigate('/');
+      }}
     >
       <Text style={{ color: theme.accent, fontSize: 16, fontWeight: '700' }}>Home</Text>
     </Pressable>

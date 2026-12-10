@@ -155,13 +155,11 @@ export default function VehicleListScreen() {
         if (local.length) setRentalsReady(true);
         void cacheOpenCheckoutMedia();
         try {
-          const remote = await Promise.race([
-            fetchOpenRentals(),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
-          ]);
+          const remote = await fetchOpenRentals();
           if (!remote) return;
           let merged = await reconcilePhoneRentals(remote);
-          const openVehicleIds = [...new Set(merged.filter((rental) => !rentalIsReturned(rental)).map((rental) => rental.vehicleId))];
+          const openCards = merged.filter((rental) => !rentalIsReturned(rental));
+          const openVehicleIds = [...new Set(openCards.map((rental) => rental.vehicleId))];
           for (const vehicleId of openVehicleIds) {
             const history = await fetchVehicleRentals(vehicleId).catch(() => null);
             if (!history) continue;
@@ -169,7 +167,8 @@ export default function VehicleListScreen() {
             await forgetRentalsRemovedElsewhere(vehicleId, history);
             await rememberRentals(history);
             const local = (await loadRentals()).filter((rental) => rental.vehicleId === vehicleId);
-            merged = [...merged.filter((rental) => rental.vehicleId !== vehicleId), ...mergeRentalLists(local, history)];
+            const keptOpen = openCards.filter((rental) => rental.vehicleId === vehicleId);
+            merged = [...merged.filter((rental) => rental.vehicleId !== vehicleId), ...mergeRentalLists(mergeRentalLists(local, history), keptOpen)];
           }
           setRentals(mergeRentalLists(merged, await savedOpenRentals()));
         } catch {
