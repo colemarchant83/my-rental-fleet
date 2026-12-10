@@ -5,7 +5,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { addDoc, collection, deleteDoc, deleteField, doc, getDoc, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, serverTimestamp, startAfter, updateDoc, where, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { currentOwnerId } from './account';
-import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, persistMedia, remoteMediaLoads, resolveStoredUri } from './media';
+import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, persistMedia, resolveStoredUri } from './media';
 import { beginUpload, deleteStoredObject, onWalkaroundUploadHoldReleased, walkaroundUploadHeld } from './r2';
 import { holdUploadService, releaseUploadService } from '../modules/upload-service/src';
 import { reportProblem } from './problem-report';
@@ -1063,29 +1063,6 @@ async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
   }
 }
 
-async function releaseSide(side: InspectionSide): Promise<InspectionSide> {
-  const spots = {} as Record<SpotId, SpotRecord>;
-  for (const spot of SPOTS) {
-    const current = side.spots[spot.id] ?? { status: '' as const, note: '', photos: [] };
-    const photos: PhotoRef[] = [];
-    for (const photo of current.photos) {
-      if (photo.remoteUrl && isStoredFile(photo.localUri) && (await remoteMediaLoads(photo.remoteUrl, 'image'))) {
-        await deleteStoredFile(photo.localUri);
-        photos.push({ ...photo, localUri: '' });
-        continue;
-      }
-      photos.push(photo);
-    }
-    spots[spot.id] = { ...current, photos };
-  }
-  let videoUri = side.videoUri;
-  if (side.videoUrl && isStoredFile(videoUri) && (await remoteMediaLoads(side.videoUrl, 'video'))) {
-    await deleteStoredFile(videoUri);
-    videoUri = undefined;
-  }
-  return { ...side, spots, videoUri };
-}
-
 async function pushRental(passed: LocalRental) {
   lastUploadError = '';
   const current = async () => (await loadRentals()).find((item) => item.localId === passed.localId);
@@ -1180,11 +1157,6 @@ async function pushRental(passed: LocalRental) {
     await saveRentals(await prunePhoneRentals(next));
   };
   await writeRental(checkout, finalCheckin);
-  if (ready && finalStatus === 'closed') {
-    const storedCheckout = await releaseSide(checkout);
-    const storedCheckin = finalCheckin ? await releaseSide(finalCheckin) : finalCheckin;
-    await writeRental(storedCheckout, storedCheckin);
-  }
   if (remoteId) void trimVehicleHistory(rental.vehicleId).catch(() => undefined);
 }
 
