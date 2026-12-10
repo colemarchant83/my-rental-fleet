@@ -351,15 +351,38 @@ const HISTORY_ON_PHONE = 20;
 function hasOnlyLocalMedia(rental: LocalRental) {
   const sides = [rental.checkout, rental.checkin].filter((side): side is InspectionSide => !!side);
   return sides.some((side) => {
-    if (isStoredFile(side.videoUri) && !side.videoUrl && !side.videoOverLimit) return true;
+    if (isStoredFile(side.videoUri) && !side.videoUrl) return true;
     return SPOTS.some((spot) => side.spots[spot.id]?.photos.some((photo) => isStoredFile(photo.localUri) && !photo.remoteUrl));
   });
+}
+
+async function dropMatchedPhoneFiles(side: InspectionSide): Promise<InspectionSide> {
+  const spots = {} as Record<SpotId, SpotRecord>;
+  for (const spot of SPOTS) {
+    const current = side.spots[spot.id] ?? { status: '' as const, note: '', photos: [] };
+    const photos: PhotoRef[] = [];
+    for (const photo of current.photos) {
+      if (photo.remoteUrl && isStoredFile(photo.localUri)) {
+        await deleteStoredFile(photo.localUri);
+        photos.push({ ...photo, localUri: '' });
+        continue;
+      }
+      photos.push(photo);
+    }
+    spots[spot.id] = { ...current, photos };
+  }
+  let videoUri = side.videoUri;
+  if (side.videoUrl && isStoredFile(videoUri)) {
+    await deleteStoredFile(videoUri);
+    videoUri = undefined;
+  }
+  return { ...side, spots, videoUri };
 }
 
 async function releaseServerBackedFiles(rental: LocalRental) {
   for (const side of [rental.checkout, rental.checkin]) {
     if (!side) continue;
-    if (isStoredFile(side.videoUri) && (side.videoUrl || side.videoOverLimit)) await deleteStoredFile(side.videoUri).catch(() => undefined);
+    if (isStoredFile(side.videoUri) && side.videoUrl) await deleteStoredFile(side.videoUri).catch(() => undefined);
     for (const spot of SPOTS) {
       for (const photo of side.spots[spot.id]?.photos || []) {
         if (isStoredFile(photo.localUri) && photo.remoteUrl) await deleteStoredFile(photo.localUri).catch(() => undefined);
@@ -387,7 +410,20 @@ async function prunePhoneRentals(rentals: LocalRental[]) {
   for (const rental of rentals) {
     if (!keep.has(rental.localId)) await releaseServerBackedFiles(rental);
   }
-  return rentals.filter((rental) => keep.has(rental.localId));
+  const kept: LocalRental[] = [];
+  for (const rental of rentals) {
+    if (!keep.has(rental.localId)) continue;
+    if (rental.status === 'out' || rental.sync !== 'synced') {
+      kept.push(rental);
+      continue;
+    }
+    kept.push({
+      ...rental,
+      checkout: await dropMatchedPhoneFiles(rental.checkout),
+      checkin: rental.checkin ? await dropMatchedPhoneFiles(rental.checkin) : rental.checkin,
+    });
+  }
+  return kept;
 }
 
 function rentalFingerprint(rental: LocalRental) {
