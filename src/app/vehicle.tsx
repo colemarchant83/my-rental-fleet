@@ -10,7 +10,7 @@ import { currentOwnerId } from '../account';
 import { formatDay, formatStamp, isOutStatus, loadCachedVehicles, loadCovers, loadRentals, fetchOlderVehicleRentals, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, activeOpenRental, machineShowsOut, mergeRentalLists, openRentalFor, quietUploadError, rememberCover, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleHistoryHasMore, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../fleet-store';
 import { useDisplayUri, warmDisplayUri } from '../media';
 import { theme } from '../theme';
-import { unsavedForVehicle, type UnsavedInspection } from '../unsaved';
+import { removeInspectionDraft, unsavedForVehicle, type UnsavedInspection } from '../unsaved';
 import { fleetOverPlan } from '../plan';
 import RentalHistory from './rental-history';
 
@@ -187,6 +187,12 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
   const cardsKnown = rentals.length > 0 || olderLoaded;
   const out = cardsKnown ? machineShowsOut(vehicle, combined, id || '') : false;
   const shop = !out && (vehicle?.status === 'In the shop' || vehicle?.status === 'In Shop');
+
+  useEffect(() => {
+    if (!id || !olderLoaded || open) return;
+    void removeInspectionDraft(`fleet-inspection-draft:${id}:checkin`);
+    setUnsaved((current) => current.filter((item) => item.mode !== 'checkin'));
+  }, [id, olderLoaded, open]);
   const display = useDisplayUri(cover?.localUri, cover?.remoteUrl || vehicle?.photoUrl);
 
   useEffect(() => {
