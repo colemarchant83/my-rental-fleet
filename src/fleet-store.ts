@@ -799,10 +799,10 @@ export async function saveCheckin(localId: string, checkin: InspectionSide) {
     const saved = await loadCachedVehicles();
     const cleared = saved.map((vehicle) => (vehicle.id === closed.vehicleId ? { ...vehicle, status: 'Available', renterName: undefined } : vehicle));
     await saveCachedVehicles(cleared).catch(() => undefined);
-    await updateDoc(doc(db, 'vehicles', closed.vehicleId), {
+    void orTimeout(updateDoc(doc(db, 'vehicles', closed.vehicleId), {
       status: 'Available',
       renterName: deleteField(),
-    }).catch(() => undefined);
+    }), 8000).catch(() => undefined);
   }
   void syncAll();
   noteInspectionSaved();
@@ -1037,16 +1037,16 @@ async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
     let remoteId = latest.remoteId;
     const serverReceivedAt = latest.serverReceivedAt;
     if (!remoteId) {
-      const created = await addDoc(collection(db, 'rentals'), {
+      const created = await orTimeout(addDoc(collection(db, 'rentals'), {
         ...payload,
         ownerId: currentOwnerId(),
         createdAt: serverTimestamp(),
         serverReceivedAt: serverTimestamp(),
         deleteAfter: Date.now() + ONE_YEAR_MS,
-      });
+      }), 8000);
       remoteId = created.id;
     } else {
-      await updateDoc(doc(db, 'rentals', remoteId), payload);
+      await orTimeout(updateDoc(doc(db, 'rentals', remoteId), payload), 8000);
     }
     const rentals = await loadRentals();
     const saved = rentals.find((item) => item.localId === latest.localId);
