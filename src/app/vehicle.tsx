@@ -188,7 +188,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
   const visibleRentals = newestFirst.slice(0, shownCount);
   const moreOnPhone = newestFirst.length > shownCount;
   const cardsKnown = rentals.length > 0 || olderLoaded;
-  const out = cardsKnown ? machineShowsOut(vehicle, combined, id || '') : false;
+  const out = cardsKnown ? machineShowsOut(vehicle, combined, id || '') : isOutStatus(vehicle?.status) || !!vehicle?.renterName;
   const shop = !out && (vehicle?.status === 'In the shop' || vehicle?.status === 'In Shop');
 
   useEffect(() => {

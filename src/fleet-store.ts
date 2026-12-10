@@ -458,8 +458,11 @@ function sameStoredRentals(a: LocalRental[], b: LocalRental[]) {
 }
 
 async function storeRentalsIfChanged(current: LocalRental[], next: LocalRental[]) {
-  const pruned = await prunePhoneRentals(next);
-  if (!sameStoredRentals(current, pruned)) await saveRentals(pruned);
+  const latest = await loadRentals();
+  const base = next.length ? next : current;
+  const openNow = latest.filter((rental) => !rentalIsReturned(rental) && !base.some((item) => sameRentalRecord(item, rental)));
+  const pruned = await prunePhoneRentals(mergeRentalLists(base, openNow));
+  if (!sameStoredRentals(latest, pruned)) await saveRentals(pruned);
   return pruned;
 }
 
@@ -1104,7 +1107,14 @@ async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
     const rentals = await loadRentals();
     const saved = rentals.find((item) => item.localId === latest.localId);
     await saveRentals(rentals.map((item) => (item.localId === latest.localId ? { ...item, remoteId, serverReceivedAt, sync: item.sync === 'synced' ? item.sync : 'pending' as const } : item)));
-    return { ...(saved ?? latest), remoteId, serverReceivedAt };
+    const shared = { ...(saved ?? latest), remoteId, serverReceivedAt };
+    if (!rentalIsReturned(shared) && shared.vehicleId) {
+      await orTimeout(updateDoc(doc(db, 'vehicles', shared.vehicleId), {
+        status: 'Out on rent',
+        renterName: shared.renterName,
+      }), 8000);
+    }
+    return shared;
   } catch {
     return latest;
   }
@@ -1650,11 +1660,10 @@ export async function markVehiclesOutForRentals(openRentals: LocalRental[]) {
     return { ...vehicle, status: 'Out on rent', renterName: rental.renterName };
   });
   if (changed) await saveCachedVehicles(next);
-  void pushVehicleOut(byVehicle, saved);
+  await pushVehicleOut(byVehicle, saved);
 }
 
 async function pushVehicleOut(byVehicle: Map<string, LocalRental>, saved: CachedVehicle[]) {
-  if (!(await knownOnline())) return;
   for (const [vehicleId, rental] of byVehicle) {
     const vehicle = saved.find((item) => item.id === vehicleId);
     if (vehicle && isOutStatus(vehicle.status) && vehicle.renterName === rental.renterName) continue;
