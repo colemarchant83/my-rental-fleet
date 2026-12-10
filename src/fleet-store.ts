@@ -500,26 +500,33 @@ export function rentalIsReturned(rental: { status?: string; checkin?: unknown })
   return rental.status === 'closed' || !!rental.checkin;
 }
 
+function rentalEventTime(rental: { createdAt?: number; status?: string; checkin?: unknown; checkout?: { savedAt?: string } }) {
+  const checkin = rental.checkin && typeof rental.checkin === 'object' ? rental.checkin as { savedAt?: string } : undefined;
+  const stamp = rentalIsReturned(rental) ? checkin?.savedAt || rental.checkout?.savedAt : rental.checkout?.savedAt;
+  const parsed = Date.parse(stamp || '');
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : rental.createdAt || 0;
+}
+
 /** A return saved on this phone that has not reached the server yet, and no newer checkout is already on the phone. */
-export function pendingLocalReturn(rentals: { vehicleId?: string; status?: string; sync?: string; checkin?: unknown; createdAt?: number }[], vehicleId: string) {
+export function pendingLocalReturn(rentals: { vehicleId?: string; status?: string; sync?: string; checkin?: unknown; checkout?: { savedAt?: string }; createdAt?: number }[], vehicleId: string) {
   let newestOpen = 0;
   for (const rental of rentals) {
     if (rental.vehicleId !== vehicleId || rentalIsReturned(rental)) continue;
-    newestOpen = Math.max(newestOpen, rental.createdAt || 0);
+    newestOpen = Math.max(newestOpen, rentalEventTime(rental));
   }
-  return rentals.some((rental) => rental.vehicleId === vehicleId && rentalIsReturned(rental) && rental.sync !== 'synced' && (rental.createdAt || 0) >= newestOpen);
+  return rentals.some((rental) => rental.vehicleId === vehicleId && rentalIsReturned(rental) && rental.sync !== 'synced' && rentalEventTime(rental) >= newestOpen);
 }
 
 /** An older checkout does not keep the machine out once a later rental for that machine was returned. */
-export function activeOpenRental<T extends { vehicleId?: string; status?: string; checkin?: unknown; createdAt?: number; localId?: string }>(rentals: T[], vehicleId: string) {
+export function activeOpenRental<T extends { vehicleId?: string; status?: string; checkin?: unknown; checkout?: { savedAt?: string }; createdAt?: number; localId?: string }>(rentals: T[], vehicleId: string) {
   const mine = rentals.filter((rental) => rental.vehicleId === vehicleId);
   let newestReturn = 0;
   for (const rental of mine) {
-    if (rentalIsReturned(rental)) newestReturn = Math.max(newestReturn, rental.createdAt || 0);
+    if (rentalIsReturned(rental)) newestReturn = Math.max(newestReturn, rentalEventTime(rental));
   }
   return mine
-    .filter((rental) => !rentalIsReturned(rental) && (rental.createdAt || 0) > newestReturn)
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+    .filter((rental) => !rentalIsReturned(rental) && rentalEventTime(rental) > newestReturn)
+    .sort((a, b) => rentalEventTime(b) - rentalEventTime(a))[0];
 }
 
 /** A rental saved on this phone, but not yet on the server, keeps the machine out. A returned card wins over an old out-on-rent flag. */
@@ -553,7 +560,7 @@ async function keepOpenCards(rentals: LocalRental[]) {
       continue;
     }
     const current = cards[rental.vehicleId];
-    if (!current || rental.createdAt >= current.createdAt) cards[rental.vehicleId] = rental;
+    if (!current || rentalEventTime(rental) >= rentalEventTime(current)) cards[rental.vehicleId] = rental;
   }
   await AsyncStorage.setItem(OPEN_CARDS_KEY, JSON.stringify(cards));
 }
@@ -568,9 +575,10 @@ function coveredByReturned(rental: LocalRental, others: LocalRental[]) {
   const name = rental.renterName.trim().toLowerCase();
   const day = rental.checkout?.date || '';
   if (name && day && others.some((other) => other !== rental && rentalIsReturned(other) && other.renterName.trim().toLowerCase() === name && (other.checkout?.date || '') === day)) return true;
-  const newestReturn = others.reduce((max, other) => other !== rental && other.vehicleId === rental.vehicleId && rentalIsReturned(other) ? Math.max(max, other.createdAt || 0) : max, 0);
-  if (!rental.createdAt) return false;
-  return newestReturn > 0 && rental.createdAt <= newestReturn;
+  const newestReturn = others.reduce((max, other) => other !== rental && other.vehicleId === rental.vehicleId && rentalIsReturned(other) ? Math.max(max, rentalEventTime(other)) : max, 0);
+  const when = rentalEventTime(rental);
+  if (!when) return false;
+  return newestReturn > 0 && when <= newestReturn;
 }
 
 function keptLocal(uri?: string) {
@@ -674,7 +682,7 @@ async function adoptReturnedCopies() {
 export async function openRentalFor(vehicleId: string) {
   const pick = (rentals: LocalRental[]) => rentals
     .filter((rental) => rental.vehicleId === vehicleId && !rentalIsReturned(rental))
-    .sort((a, b) => b.createdAt - a.createdAt)[0];
+    .sort((a, b) => rentalEventTime(b) - rentalEventTime(a))[0];
   const remember = async (found?: LocalRental) => {
     if (!found) return undefined;
     const current = await loadRentals();

@@ -180,7 +180,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
     const bOpen = !rentalIsReturned(b);
     if (aOpen && !bOpen) return -1;
     if (bOpen && !aOpen) return 1;
-    return (b.createdAt || 0) - (a.createdAt || 0);
+    return (b.checkout?.savedAt ? Date.parse(b.checkout.savedAt) : b.createdAt || 0) - (a.checkout?.savedAt ? Date.parse(a.checkout.savedAt) : a.createdAt || 0);
   });
   const visibleRentals = newestFirst.slice(0, shownCount);
   const moreOnPhone = newestFirst.length > shownCount;
