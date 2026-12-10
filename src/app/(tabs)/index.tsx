@@ -6,10 +6,10 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { collection, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { currentOwnerId } from '../../account';
-import { loadCachedVehicles, loadCovers, loadRentals, cacheOpenCheckoutMedia, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, isOutStatus, mergeRentalLists, openRentalFor, activeOpenRental, machineShowsOut, reconcilePhoneRentals, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../../fleet-store';
+import { loadCachedVehicles, loadCovers, loadRentals, cacheOpenCheckoutMedia, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, isOutStatus, mergeRentalLists, openRentalFor, activeOpenRental, machineShowsOut, preferCurrentReturn, reconcilePhoneRentals, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../../fleet-store';
 import { useDisplayUri, warmDisplayUri } from '../../media';
 import { theme } from '../../theme';
-import { unsavedVehicleIds } from '../../unsaved';
+import { clearReturnedCheckinDrafts, unsavedVehicleIds } from '../../unsaved';
 import { clearPlanHold, watchPlanAccount } from '../../plan';
 import VehicleDetail from '../vehicle';
 
@@ -42,6 +42,18 @@ export default function VehicleListScreen() {
       live = false;
     };
   }, [visit]);
+  useEffect(() => {
+    if (!rentalsReady) return;
+    let live = true;
+    void (async () => {
+      await clearReturnedCheckinDrafts(rentals);
+      const ids = await unsavedVehicleIds();
+      if (live) setUnsavedIds(ids);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [rentals, rentalsReady]);
   useEffect(() => watchPlanAccount((plan) => {
     setPlanLimit(plan.limit);
     setPlanHold(plan.hold);
@@ -139,7 +151,7 @@ export default function VehicleListScreen() {
       })();
       void (async () => {
         const local = mergeRentalLists(await loadRentals(), await savedOpenRentals());
-        setRentals(local);
+        setRentals((current) => preferCurrentReturn(current, local));
         if (local.length) setRentalsReady(true);
         void cacheOpenCheckoutMedia();
         try {

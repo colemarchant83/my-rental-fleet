@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { activeOpenRental } from './fleet-store';
 
 export type UnsavedInspection = { mode: 'checkout' | 'checkin'; renterName: string };
 
@@ -82,4 +83,16 @@ export async function unsavedVehicleIds() {
     if (vehicleId && startedDraft(await draftValue(key), mode)) ids.add(vehicleId);
   }));
   return [...ids];
+}
+
+/** A return finished on another phone leaves the unfinished return draft on this phone. Drop it once this phone can see that the machine is back. */
+export async function clearReturnedCheckinDrafts(rentals: { vehicleId?: string; status?: string; checkin?: unknown; checkout?: { savedAt?: string }; createdAt?: number; localId?: string }[]) {
+  const ids = await unsavedVehicleIds();
+  for (const vehicleId of ids) {
+    const drafts = await unsavedForVehicle(vehicleId);
+    if (!drafts.some((item) => item.mode === 'checkin')) continue;
+    const mine = rentals.filter((rental) => rental.vehicleId === vehicleId);
+    if (!mine.length || activeOpenRental(mine, vehicleId)) continue;
+    await removeInspectionDraft(`fleet-inspection-draft:${vehicleId}:checkin`);
+  }
 }

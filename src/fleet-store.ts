@@ -653,6 +653,12 @@ export function mergeRentalLists(local: LocalRental[], remote: LocalRental[]) {
   return merged.filter((rental) => !coveredByReturned(rental, merged));
 }
 
+/** A refresh must not put a machine back out on rent when this screen already has a newer return. */
+export function preferCurrentReturn(current: LocalRental[], next: LocalRental[]) {
+  if (!current.length) return next;
+  return mergeRentalLists(current, next);
+}
+
 async function adoptReturnedCopies() {
   const local = await loadRentals();
   const vehicleIds = [...new Set(local.map((rental) => rental.vehicleId))];

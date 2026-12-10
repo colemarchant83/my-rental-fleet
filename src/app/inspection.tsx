@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { InspectionForm } from '../components/inspection-form';
-import { emptySide, cacheOpenCheckoutMedia, loadCachedVehicles, openRentalFor, saveCheckin, saveCheckout, type InspectionSide } from '../fleet-store';
+import { emptySide, activeOpenRental, cacheOpenCheckoutMedia, loadCachedVehicles, loadRentals, mergeRentalLists, openRentalFor, saveCheckin, saveCheckout, savedOpenRentals, subscribeFleet, type InspectionSide } from '../fleet-store';
 import { goBack } from '../components/back-link';
 import { readInspectionDraft, removeInspectionDraft, writeInspectionDraft } from '../unsaved';
 import { theme } from '../theme';
@@ -63,6 +63,30 @@ export default function InspectionScreen() {
       live = false;
     };
   }, [vehicleId, mode]);
+
+  useEffect(() => {
+    if (mode !== 'checkin' || !vehicleId) return;
+    let live = true;
+    let sawOpen = false;
+    const check = async () => {
+      const local = mergeRentalLists(await loadRentals(), await savedOpenRentals()).filter((rental) => rental.vehicleId === vehicleId);
+      if (!live || !local.length) return;
+      if (activeOpenRental(local, vehicleId)) {
+        sawOpen = true;
+        return;
+      }
+      if (!sawOpen) return;
+      skipDraft.current = true;
+      await removeInspectionDraft(draftKey(vehicleId, 'checkin'));
+      if (live) goBack(router);
+    };
+    void check();
+    const unsub = subscribeFleet(() => { void check(); });
+    return () => {
+      live = false;
+      unsub();
+    };
+  }, [mode, vehicleId, router]);
 
   useEffect(() => {
     if (skipDraft.current || !vehicleId) return;

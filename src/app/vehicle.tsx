@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { currentOwnerId } from '../account';
-import { formatDay, formatStamp, isOutStatus, loadCachedVehicles, loadCovers, loadRentals, fetchOlderVehicleRentals, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, activeOpenRental, machineShowsOut, mergeRentalLists, openRentalFor, quietUploadError, rememberCover, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleHistoryHasMore, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../fleet-store';
+import { formatDay, formatStamp, isOutStatus, loadCachedVehicles, loadCovers, loadRentals, fetchOlderVehicleRentals, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, activeOpenRental, machineShowsOut, mergeRentalLists, openRentalFor, preferCurrentReturn, quietUploadError, rememberCover, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleHistoryHasMore, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../fleet-store';
 import { useDisplayUri, warmDisplayUri } from '../media';
 import { theme } from '../theme';
 import { removeInspectionDraft, unsavedForVehicle, type UnsavedInspection } from '../unsaved';
@@ -41,13 +41,16 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
   const [moreOnServer, setMoreOnServer] = useState(false);
   const [shownCount, setShownCount] = useState(20);
   const [unsaved, setUnsaved] = useState<UnsavedInspection[]>([]);
+  const droppedReturn = useRef('');
+  const seenOpen = useRef('');
   const [openRentalId, setOpenRentalId] = useState('');
 
   useFocusEffect(useCallback(() => {
     if (!id) return undefined;
     let live = true;
     void unsavedForVehicle(id).then((next) => {
-      if (live) setUnsaved(next);
+      if (!live) return;
+      setUnsaved(droppedReturn.current === id ? next.filter((item) => item.mode !== 'checkin') : next);
     });
     return () => {
       live = false;
@@ -107,7 +110,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
       void (async () => {
         const local = mergeRentalLists(await loadRentals(), await savedOpenRentals()).filter((rental) => rental.vehicleId === id);
         if (!live) return;
-        setRentals(local);
+        setRentals((current) => preferCurrentReturn(current, local));
         try {
           const remote = await fetchVehicleRentals(id, true);
           if (!live) return;
@@ -189,10 +192,16 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
   const shop = !out && (vehicle?.status === 'In the shop' || vehicle?.status === 'In Shop');
 
   useEffect(() => {
-    if (!id || !olderLoaded || open) return;
+    if (!id || !cardsKnown) return;
+    if (open?.localId) {
+      if (seenOpen.current && seenOpen.current !== open.localId) droppedReturn.current = '';
+      seenOpen.current = open.localId;
+      return;
+    }
+    droppedReturn.current = id;
     void removeInspectionDraft(`fleet-inspection-draft:${id}:checkin`);
     setUnsaved((current) => current.filter((item) => item.mode !== 'checkin'));
-  }, [id, olderLoaded, open]);
+  }, [id, cardsKnown, open?.localId]);
   const display = useDisplayUri(cover?.localUri, cover?.remoteUrl || vehicle?.photoUrl);
 
   useEffect(() => {
