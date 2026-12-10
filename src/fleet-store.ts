@@ -569,6 +569,7 @@ export function activeOpenRental<T extends { vehicleId?: string; status?: string
 export function machineShowsOut(vehicle: { status?: string; renterName?: string } | null | undefined, rentals: { vehicleId?: string; status?: string; sync?: string; checkin?: unknown; createdAt?: number }[], vehicleId: string) {
   if (pendingLocalReturn(rentals, vehicleId)) return false;
   if (activeOpenRental(rentals, vehicleId)) return true;
+  if (rentals.some((rental) => rental.vehicleId === vehicleId)) return false;
   return isOutStatus(vehicle?.status) || !!vehicle?.renterName;
 }
 
@@ -1289,7 +1290,7 @@ export async function settleVehicleRentalStatus(vehicleId: string, vehicle?: { s
     const openHere = openEverywhere.filter((rental) => rental.vehicleId === vehicleId);
     if (openHere.length) {
       await rememberRentals(openHere);
-      if (activeOpenRental(openHere, vehicleId)) return;
+      if (activeOpenRental(mergeRentalLists(openHere, again), vehicleId)) return;
     }
     const fresh = await getDoc(doc(db, 'vehicles', vehicleId));
     if ((fresh.get('status') || '') !== startedStatus || (fresh.get('renterName') || '') !== startedRenter) return;
