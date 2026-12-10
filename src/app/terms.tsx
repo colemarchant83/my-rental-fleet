@@ -11,7 +11,7 @@ export default function Terms() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>Terms</Text>
-      <Text style={styles.updated}>Effective November 24, 2026</Text>
+      <Text style={styles.updated}>Effective December 10, 2026</Text>
       <Text style={styles.body}>
         These Terms and Conditions are an agreement between you and Diamond CM LLC, an Arizona limited liability company (“we,” “us,” or “our”), for the My Rental Fleet website and apps (the “Service”). By creating an account, paying for the Service, or using the Service, you agree to these terms. If you do not agree, do not use the Service.
       </Text>
@@ -127,9 +127,9 @@ export default function Terms() {
 
       <Text style={styles.heading}>10. Plans, price, and app stores</Text>
       <Text style={styles.body}>
-        Billing is not turned on. No free trial is currently offered. Until a price is shown in the app store and you subscribe, nothing in this section is a charge.
+        Billing is not turned on in this version. Until a price is shown in the app store and you subscribe, nothing in this section is a charge.
       </Text>
-      <Text style={styles.body}>When paid use is offered, it is a monthly subscription:</Text>
+      <Text style={styles.body}>When paid use is offered, it is a monthly subscription billed by the Apple App Store or Google Play, not by this app:</Text>
       <Item>$29.99 per month for up to 5 machines.</Item>
       <Item>$49.99 per month for up to 10 machines.</Item>
       <Item>$99.99 per month for up to 30 machines.</Item>
@@ -137,10 +137,16 @@ export default function Terms() {
         A yard with more than 30 machines is not covered by these prices. Those prices have to be confirmed in the app store listing before they are charged. Taxes may be added where required.
       </Text>
       <Text style={styles.body}>
+        A new subscription includes a 14-day free trial. The store does not charge during those 14 days. Unless you cancel at least 24 hours before the trial ends, the store starts the paid subscription and bills the plan you chose.
+      </Text>
+      <Text style={styles.body}>
+        Files saved during that signup are kept for 20 days from the day you sign up, not from the day each file was taken. If you do not have an active paid subscription when those 20 days end, the files from that signup are deleted together. A file from the first day and a file from day 19 are both deleted. The date alone does not cause that deletion. The Service checks the store first. If the store says your subscription is active, those files are not deleted under this trial rule. A paid subscription keeps the normal storage rule: the last 50 rental cards for each machine, and nothing longer than one year.
+      </Text>
+      <Text style={styles.body}>
         If you subscribe through the Apple App Store or Google Play, that store processes the payment. The subscription renews automatically each month until you cancel. Cancel in the store's subscription settings at least 24 hours before the renewal. Deleting the app, or deleting the account inside the app, does not cancel the subscription. The store's rules control the charge, the renewal, the cancellation, and any refund. We do not receive your full card number from the store.
       </Text>
       <Text style={styles.body}>
-        We may change the price or the plan. If we do, we will tell you before the change applies to a renewal, as required by the store and by law. If a free trial is added later, we will say how long it lasts, when it converts to a paid subscription, and what records are deleted if you do not subscribe. We will not delete records under a trial rule that has not been shown to you.
+        We may change the price or the plan. If we do, we will tell you before the change applies to a renewal, as required by the store and by law.
       </Text>
 
       <Text style={styles.heading}>11. Acceptable use</Text>
