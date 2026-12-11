@@ -629,7 +629,7 @@ export async function removeDeletedSavedCheckouts(remoteOpen: LocalRental[]) {
   const local = await loadRentals();
   const gone: LocalRental[] = [];
   for (const rental of local) {
-    if (rentalIsReturned(rental) || !rental.remoteId || rental.sync !== 'synced') continue;
+    if (rentalIsReturned(rental) || !rental.remoteId) continue;
     if (remoteOpen.some((item) => sameRentalRecord(item, rental))) continue;
     try {
       const snap = await orTimeout(getDoc(doc(db, 'rentals', rental.remoteId)), 8000);
@@ -1691,23 +1691,20 @@ export function watchRemoteRentals() {
 }
 
 export async function reconcilePhoneRentals(remoteOpen: LocalRental[]) {
-  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const local = await loadRentals();
   let stored = await storeRentalsIfChanged(local, mergeRentalLists(local, remoteOpen));
-  if (!offline) {
-    stored = await removeDeletedSavedCheckouts(remoteOpen);
-    const cards = await loadOpenCards();
-    let changed = false;
-    for (const vehicleId of Object.keys(cards)) {
-      const card = cards[vehicleId];
-      const saved = !!card?.remoteId && card.sync === 'synced';
-      const stillOpen = !!card && remoteOpen.some((rental) => sameRentalRecord(rental, card));
-      if (card && !rentalIsReturned(card) && (!saved || stillOpen)) continue;
-      delete cards[vehicleId];
-      changed = true;
-    }
-    if (changed) await AsyncStorage.setItem(OPEN_CARDS_KEY, JSON.stringify(cards));
+  stored = await removeDeletedSavedCheckouts(remoteOpen);
+  const cards = await loadOpenCards();
+  let changed = false;
+  for (const vehicleId of Object.keys(cards)) {
+    const card = cards[vehicleId];
+    const saved = !!card?.remoteId;
+    const stillOpen = !!card && remoteOpen.some((rental) => sameRentalRecord(rental, card));
+    if (card && !rentalIsReturned(card) && (!saved || stillOpen)) continue;
+    delete cards[vehicleId];
+    changed = true;
   }
+  if (changed) await AsyncStorage.setItem(OPEN_CARDS_KEY, JSON.stringify(cards));
   await markVehiclesOutForRentals(stored.filter((rental) => !rentalIsReturned(rental)));
   return stored;
 }
