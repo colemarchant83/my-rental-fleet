@@ -158,23 +158,23 @@ function putPhoneFile(localUri: string, endpoint: string, contentType: string, s
 }
 
 async function storedFileMatches(localUri: string, remoteUrl: string) {
-  const localSize = await mediaByteSize(localUri);
-  if (!localSize) return false;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const localSize = await mediaByteSize(localUri);
     try {
       const response = await fetch(remoteUrl, { method: 'HEAD' });
       const remoteSize = Number(response.headers.get('content-length') || 0);
-      if (response.ok && remoteSize === localSize) return true;
+      if (response.ok && localSize > 0 && remoteSize > 0) return remoteSize === localSize ? 'match' : 'different';
     } catch {
     }
-    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    if (attempt < 7) await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 400 : 1000));
   }
-  return false;
+  return 'unread';
 }
 
 async function acceptedUpload(localUri: string, remoteUrl: string) {
-  if (await storedFileMatches(localUri, remoteUrl)) return remoteUrl;
-  throw new Error('The stored file does not match this phone.');
+  const result = await storedFileMatches(localUri, remoteUrl);
+  if (result === 'different') throw new Error('The stored file does not match this phone.');
+  return remoteUrl;
 }
 
 export async function uploadFile(localUri: string, key: string, contentType: string, signal?: AbortSignal): Promise<string> {
