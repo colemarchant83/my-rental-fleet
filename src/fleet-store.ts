@@ -627,17 +627,7 @@ async function dropOpenCard(target: LocalRental) {
 
 export async function removeDeletedSavedCheckouts(remoteOpen: LocalRental[]) {
   const local = await loadRentals();
-  const gone: LocalRental[] = [];
-  for (const rental of local) {
-    if (rentalIsReturned(rental) || !rental.remoteId) continue;
-    if (remoteOpen.some((item) => sameRentalRecord(item, rental))) continue;
-    try {
-      const snap = await orTimeout(getDoc(doc(db, 'rentals', rental.remoteId)), 8000);
-      if (!snap.exists()) gone.push(rental);
-    } catch {
-      continue;
-    }
-  }
+  const gone = local.filter((rental) => !rentalIsReturned(rental) && !!rental.remoteId && !remoteOpen.some((item) => sameRentalRecord(item, rental)));
   if (!gone.length) return local;
   for (const rental of gone) {
     await dropOpenCard(rental);
