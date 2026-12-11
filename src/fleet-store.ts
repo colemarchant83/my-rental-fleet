@@ -616,6 +616,15 @@ export async function savedOpenRentals() {
   return Object.values(cards).filter((rental) => rental.vehicleId && !rentalIsReturned(rental));
 }
 
+async function dropOpenCard(target: LocalRental) {
+  if (!target.vehicleId) return;
+  const cards = await loadOpenCards();
+  const current = cards[target.vehicleId];
+  if (!current || !sameRentalRecord(current, target)) return;
+  delete cards[target.vehicleId];
+  await AsyncStorage.setItem(OPEN_CARDS_KEY, JSON.stringify(cards));
+}
+
 function coveredByReturned(rental: LocalRental, others: LocalRental[]) {
   if (rentalIsReturned(rental)) return false;
   const name = rental.renterName.trim().toLowerCase();
@@ -811,6 +820,7 @@ export async function deleteRental(target: LocalRental) {
   await Promise.all(removals);
   const remaining = rentals.filter((rental) => rental.localId !== target.localId);
   await saveRentals(remaining);
+  await dropOpenCard(target);
   const stillOut = remaining.some((rental) => rental.vehicleId === target.vehicleId && !rentalIsReturned(rental));
   if (target.status === 'out' && !stillOut) {
     await orTimeout(updateDoc(doc(db, 'vehicles', target.vehicleId), {
@@ -1638,7 +1648,9 @@ export async function reconcilePhoneRentals(remoteOpen: LocalRental[]) {
     let changed = false;
     for (const vehicleId of Object.keys(cards)) {
       const card = cards[vehicleId];
-      if (card && !rentalIsReturned(card)) continue;
+      const saved = !!card?.remoteId && card.sync === 'synced';
+      const stillOpen = !!card && remoteOpen.some((rental) => sameRentalRecord(rental, card));
+      if (card && !rentalIsReturned(card) && (!saved || stillOpen)) continue;
       delete cards[vehicleId];
       changed = true;
     }
