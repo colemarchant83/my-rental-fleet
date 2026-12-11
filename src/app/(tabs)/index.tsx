@@ -10,6 +10,7 @@ import { loadCachedVehicles, loadCovers, loadRentals, cacheOpenCheckoutMedia, fe
 import { useDisplayUri, warmDisplayUri } from '../../media';
 import { theme } from '../../theme';
 import { clearReturnedCheckinDrafts, unsavedVehicleIds } from '../../unsaved';
+import { subscriptionAllowsNewRental, SUBSCRIBE_NOTE } from '../../billing';
 import { clearPlanHold, watchPlanAccount } from '../../plan';
 import VehicleDetail from '../vehicle';
 
@@ -202,30 +203,43 @@ export default function VehicleListScreen() {
   }, [desktop, vehicles]);
 
   const openInspection = (vehicle: Vehicle, mode: 'checkout' | 'checkin') => {
-    if (mode === 'checkout' && planHold && planLimit && vehicles.length > planLimit) {
-      const extra = vehicles.length - planLimit;
-      setReturnNote(`Your smaller plan covers ${planLimit} machines and you still have ${vehicles.length}. New rentals are stopped because this plan started before the extra machines were deleted. You can still open old cards, save any you need, and check in a machine that is already out. Delete ${extra} ${extra === 1 ? 'machine' : 'machines'} or upgrade to a larger plan to start new rentals again. Deleting erases that machine's cards, photos, and video.`);
-      return;
-    }
-    if (mode !== 'checkin') {
-      setReturnNote('');
-      router.push({ pathname: '/inspection', params: { vehicleId: vehicle.id, type: mode } });
-      return;
-    }
-    const have = rentals.some((rental) => rental.vehicleId === vehicle.id && !rentalIsReturned(rental));
-    const go = (ok: boolean) => {
-      if (!ok) {
-        setReturnNote('This phone does not have that rental card yet. Open the app once with service and wait until the renter name shows. Then the return can be saved with no service.');
+    const start = () => {
+      if (mode === 'checkout' && planHold && planLimit && vehicles.length > planLimit) {
+        const extra = vehicles.length - planLimit;
+        setReturnNote(`Your smaller plan covers ${planLimit} machines and you still have ${vehicles.length}. New rentals are stopped because this plan started before the extra machines were deleted. You can still open old cards, save any you need, and check in a machine that is already out. Delete ${extra} ${extra === 1 ? 'machine' : 'machines'} or upgrade to a larger plan to start new rentals again. Deleting erases that machine's cards, photos, and video.`);
         return;
       }
-      setReturnNote('');
-      router.push({ pathname: '/inspection', params: { vehicleId: vehicle.id, type: mode } });
+      if (mode !== 'checkin') {
+        setReturnNote('');
+        router.push({ pathname: '/inspection', params: { vehicleId: vehicle.id, type: mode } });
+        return;
+      }
+      const have = rentals.some((rental) => rental.vehicleId === vehicle.id && !rentalIsReturned(rental));
+      const go = (ok: boolean) => {
+        if (!ok) {
+          setReturnNote('This phone does not have that rental card yet. Open the app once with service and wait until the renter name shows. Then the return can be saved with no service.');
+          return;
+        }
+        setReturnNote('');
+        router.push({ pathname: '/inspection', params: { vehicleId: vehicle.id, type: mode } });
+      };
+      if (have) {
+        go(true);
+        return;
+      }
+      void openRentalFor(vehicle.id).then((rental) => go(!!rental));
     };
-    if (have) {
-      go(true);
+    if (mode === 'checkout') {
+      void subscriptionAllowsNewRental().then((allowed) => {
+        if (!allowed) {
+          setReturnNote(SUBSCRIBE_NOTE);
+          return;
+        }
+        start();
+      }, () => setReturnNote(SUBSCRIBE_NOTE));
       return;
     }
-    void openRentalFor(vehicle.id).then((rental) => go(!!rental));
+    start();
   };
 
   const list = (

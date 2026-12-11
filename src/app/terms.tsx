@@ -127,9 +127,9 @@ export default function Terms() {
 
       <Text style={styles.heading}>10. Plans, price, and app stores</Text>
       <Text style={styles.body}>
-        Billing is not turned on in this version. Until a price is shown in the app store and you subscribe, nothing in this section is a charge.
+        A plan is a monthly subscription billed by the Apple App Store or Google Play, not by this app. The price is shown by the store before you subscribe.
       </Text>
-      <Text style={styles.body}>When paid use is offered, it is a monthly subscription billed by the Apple App Store or Google Play, not by this app:</Text>
+      <Text style={styles.body}>The monthly prices are:</Text>
       <Item>$29.99 per month for up to 5 machines.</Item>
       <Item>$49.99 per month for up to 10 machines.</Item>
       <Item>$99.99 per month for up to 30 machines.</Item>

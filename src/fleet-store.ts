@@ -11,6 +11,7 @@ import { holdUploadService, releaseUploadService } from '../modules/upload-servi
 import { reportProblem } from './problem-report';
 import { noteInspectionSaved } from './review-prompt';
 import { KEPT_RENTALS, ONE_YEAR_MS, rentalPastOneYear } from './retention';
+import { trialFileStart, trialFilesShouldBeDeleted } from './billing';
 
 export const SPOTS = [
   { id: 'tires', label: 'Tires & wheels' },
@@ -1434,9 +1435,29 @@ async function trimVehicleHistory(vehicleId: string) {
   }
 }
 
+async function purgeTrialFilesIfUnpaid() {
+  const due = await trialFilesShouldBeDeleted().catch(() => false);
+  if (!due) return false;
+  const started = await trialFileStart();
+  const uid = currentOwnerId();
+  const snap = await getDocs(query(collection(db, 'rentals'), where('ownerId', '==', uid)));
+  let removed = 0;
+  for (const item of snap.docs) {
+    const data = item.data() as Record<string, unknown>;
+    const received = createdMillis(data.serverReceivedAt) || createdMillis(data.createdAt);
+    if (!received || received < started) continue;
+    await deleteRental(rentalFromDoc(item.id, data));
+    removed += 1;
+    if (removed >= 25) return true;
+  }
+  return false;
+}
+
 async function purgeExpiredRentals() {
   const stamp = await AsyncStorage.getItem('fleet-retention-checked').catch(() => null);
   if (stamp && Date.now() - Number(stamp) < 12 * 60 * 60 * 1000) return;
+  const moreTrialFiles = await purgeTrialFilesIfUnpaid().catch(() => false);
+  if (moreTrialFiles) return;
   await adoptReturnedCopies().catch(() => undefined);
   await dropRentalsDeletedElsewhere().catch(() => undefined);
   const uid = currentOwnerId();

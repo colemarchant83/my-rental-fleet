@@ -12,6 +12,7 @@ import { useDisplayUri, warmDisplayUri } from '../media';
 import { theme } from '../theme';
 import { removeInspectionDraft, unsavedForVehicle, type UnsavedInspection } from '../unsaved';
 import { fleetOverPlan } from '../plan';
+import { SUBSCRIBE_NOTE, subscriptionAllowsNewRental } from '../billing';
 import RentalHistory from './rental-history';
 
 type Vehicle = CachedVehicle;
@@ -379,13 +380,19 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
               setReturnNote('');
               router.push({ pathname: '/inspection', params: { vehicleId: id, type: 'checkout' } });
             };
-            void fleetOverPlan().then((over) => {
-              if (over) {
-                setReturnNote('Your smaller plan started before the extra machines were deleted. New rentals are stopped. You can still open old cards, save any you need, and check in a machine that is already out. Delete the extra machines or upgrade to a larger plan to start new rentals again. Deleting erases that machine\'s cards, photos, and video.');
+            void subscriptionAllowsNewRental().then((allowed) => {
+              if (!allowed) {
+                setReturnNote(SUBSCRIBE_NOTE);
                 return;
               }
-              start();
-            }, start);
+              void fleetOverPlan().then((over) => {
+                if (over) {
+                  setReturnNote('Your smaller plan started before the extra machines were deleted. New rentals are stopped. You can still open old cards, save any you need, and check in a machine that is already out. Delete the extra machines or upgrade to a larger plan to start new rentals again. Deleting erases that machine\'s cards, photos, and video.');
+                  return;
+                }
+                start();
+              }, start);
+            }, () => setReturnNote(SUBSCRIBE_NOTE));
             return;
           }
           if (!id) return;

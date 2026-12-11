@@ -88,7 +88,7 @@ export function BrandMenu() {
                 router.push('/plan');
               }}
             >
-              <Text style={styles.itemText}>Plan test</Text>
+              <Text style={styles.itemText}>Plan</Text>
             </Pressable>
             <Pressable
               style={styles.item}

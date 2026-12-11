@@ -286,7 +286,7 @@ export default function RootLayout() {
       <Stack.Screen name="terms" options={{ headerShown: false }} />
       <Stack.Screen name="delete-account" options={{ headerShown: false }} />
       <Stack.Screen name="problems" options={{ header: () => <ScreenHeader /> }} />
-      <Stack.Screen name="plan" options={{ title: 'Plan test', header: () => <ScreenHeader /> }} />
+      <Stack.Screen name="plan" options={{ title: 'Plan', header: () => <ScreenHeader /> }} />
     </Stack>
     <OfflineWall />
     </View>

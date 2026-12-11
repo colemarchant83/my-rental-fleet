@@ -51,6 +51,7 @@
         }
       ],
       "expo-status-bar",
+      "expo-iap",
       [
         "expo-camera",
         {
