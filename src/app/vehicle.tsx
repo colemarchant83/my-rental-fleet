@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { currentOwnerId } from '../account';
-import { formatDay, formatStamp, isOutStatus, loadCachedVehicles, loadCovers, loadRentals, fetchOlderVehicleRentals, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, activeOpenRental, machineShowsOut, mergeRentalLists, openRentalFor, preferCurrentReturn, quietUploadError, rememberCover, rememberRentals, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleHistoryHasMore, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../fleet-store';
+import { formatDay, formatStamp, isOutStatus, loadCachedVehicles, loadCovers, loadRentals, fetchOlderVehicleRentals, fetchOpenRentals, fetchVehicleRentals, forgetRentalsRemovedElsewhere, activeOpenRental, machineShowsOut, mergeRentalLists, openRentalFor, preferCurrentReturn, quietUploadError, rememberCover, rememberRentals, removeDeletedSavedCheckouts, rentalIsReturned, saveCachedVehicles, savedOpenRentals, settleVehicleRentalStatus, subscribeFleet, uploadWaitingNote, vehicleHistoryHasMore, vehicleIdLine, type CachedVehicle, type CoverPhoto, type LocalRental } from '../fleet-store';
 import { useDisplayUri, warmDisplayUri } from '../media';
 import { theme } from '../theme';
 import { removeInspectionDraft, unsavedForVehicle, type UnsavedInspection } from '../unsaved';
@@ -120,6 +120,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
           if (!live) return;
           const openEverywhere = await fetchOpenRentals();
           if (openEverywhere) {
+            await removeDeletedSavedCheckouts(openEverywhere);
             const openHere = openEverywhere.filter((rental) => rental.vehicleId === id);
             if (openHere.length) await rememberRentals(openHere);
           }

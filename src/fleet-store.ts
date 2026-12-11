@@ -625,6 +625,39 @@ async function dropOpenCard(target: LocalRental) {
   await AsyncStorage.setItem(OPEN_CARDS_KEY, JSON.stringify(cards));
 }
 
+export async function removeDeletedSavedCheckouts(remoteOpen: LocalRental[]) {
+  const local = await loadRentals();
+  const gone: LocalRental[] = [];
+  for (const rental of local) {
+    if (rentalIsReturned(rental) || !rental.remoteId || rental.sync !== 'synced') continue;
+    if (remoteOpen.some((item) => sameRentalRecord(item, rental))) continue;
+    try {
+      const snap = await orTimeout(getDoc(doc(db, 'rentals', rental.remoteId)), 8000);
+      if (!snap.exists()) gone.push(rental);
+    } catch {
+      continue;
+    }
+  }
+  if (!gone.length) return local;
+  for (const rental of gone) {
+    await dropOpenCard(rental);
+    await releaseServerBackedFiles(rental);
+  }
+  const remaining = (await loadRentals()).filter((rental) => !gone.some((item) => item.localId === rental.localId));
+  await saveRentals(remaining);
+  const saved = await loadCachedVehicles();
+  let changed = false;
+  const next = saved.map((vehicle) => {
+    if (remaining.some((rental) => rental.vehicleId === vehicle.id && !rentalIsReturned(rental))) return vehicle;
+    if (!gone.some((rental) => rental.vehicleId === vehicle.id)) return vehicle;
+    if (!isOutStatus(vehicle.status) && !vehicle.renterName) return vehicle;
+    changed = true;
+    return { ...vehicle, status: 'Available', renterName: undefined };
+  });
+  if (changed) await saveCachedVehicles(next);
+  return remaining;
+}
+
 function coveredByReturned(rental: LocalRental, others: LocalRental[]) {
   if (rentalIsReturned(rental)) return false;
   const name = rental.renterName.trim().toLowerCase();
@@ -1284,7 +1317,25 @@ export async function forgetRentalsRemovedElsewhere(vehicleId: string, remote: L
   }
   const local = await loadRentals();
   const dropped: LocalRental[] = [];
+  const deletedByUser = new Set<string>();
+  for (const rental of local) {
+    if (rental.vehicleId !== vehicleId || !rentalIsReturned(rental)) continue;
+    if (!rental.remoteId || rental.sync !== 'synced') continue;
+    if (remoteIds.has(rental.localId) || remoteIds.has(rental.remoteId)) continue;
+    const recent = Date.now() - (rental.createdAt || 0) < 10 * 60 * 1000;
+    if (!recent && !hasOnlyLocalMedia(rental)) continue;
+    try {
+      const snap = await orTimeout(getDoc(doc(db, 'rentals', rental.remoteId)), 8000);
+      if (!snap.exists()) deletedByUser.add(rental.localId);
+    } catch {
+      continue;
+    }
+  }
   const next = local.filter((rental) => {
+    if (deletedByUser.has(rental.localId)) {
+      dropped.push(rental);
+      return false;
+    }
     if (rental.vehicleId !== vehicleId) return true;
     if (!rentalIsReturned(rental)) return true;
     if (!rental.remoteId && rental.sync !== 'synced') return true;
@@ -1642,8 +1693,9 @@ export function watchRemoteRentals() {
 export async function reconcilePhoneRentals(remoteOpen: LocalRental[]) {
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const local = await loadRentals();
-  const stored = await storeRentalsIfChanged(local, mergeRentalLists(local, remoteOpen));
+  let stored = await storeRentalsIfChanged(local, mergeRentalLists(local, remoteOpen));
   if (!offline) {
+    stored = await removeDeletedSavedCheckouts(remoteOpen);
     const cards = await loadOpenCards();
     let changed = false;
     for (const vehicleId of Object.keys(cards)) {
