@@ -1082,10 +1082,28 @@ function rentalCardPayload(rental: LocalRental) {
   };
 }
 
+async function savedReturnFor(remoteId: string): Promise<LocalRental | undefined> {
+  const snap = await orTimeout(getDoc(doc(db, 'rentals', remoteId)), 8000);
+  if (!snap.exists()) return undefined;
+  const card = rentalFromDoc(snap.id, snap.data() as Record<string, unknown>);
+  return rentalIsReturned(card) ? card : undefined;
+}
+
 /** Put the rental card where the other phones can see it, before the photos and video upload. */
 async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
   if (!(await knownOnline())) return rental;
   const latest = (await loadRentals()).find((item) => item.localId === rental.localId) ?? rental;
+  if (!rentalIsReturned(latest) && latest.remoteId) {
+    try {
+      const returned = await savedReturnFor(latest.remoteId);
+      if (returned) {
+        await rememberRentals([returned]);
+        return returned;
+      }
+    } catch {
+      return latest;
+    }
+  }
   const payload = rentalCardPayload(latest);
   try {
     let remoteId = latest.remoteId;
@@ -1632,9 +1650,25 @@ export async function reconcilePhoneRentals(remoteOpen: LocalRental[]) {
 
 /** The rental card is what makes a machine out. Copy that onto the saved machine so it still shows out with no service. */
 export async function markVehiclesOutForRentals(openRentals: LocalRental[]) {
-  const all = mergeRentalLists(await loadRentals(), openRentals);
-  const byVehicle = new Map<string, LocalRental>();
+  const stillOpen: LocalRental[] = [];
   for (const rental of openRentals) {
+    if (!rental.vehicleId || rentalIsReturned(rental)) continue;
+    if (rental.remoteId) {
+      try {
+        const returned = await savedReturnFor(rental.remoteId);
+        if (returned) {
+          await rememberRentals([returned]);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+    }
+    stillOpen.push(rental);
+  }
+  const all = mergeRentalLists(await loadRentals(), stillOpen);
+  const byVehicle = new Map<string, LocalRental>();
+  for (const rental of stillOpen) {
     if (!rental.vehicleId || rentalIsReturned(rental)) continue;
     const active = activeOpenRental(all, rental.vehicleId);
     if (!active || active.localId !== rental.localId) continue;
