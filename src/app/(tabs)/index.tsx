@@ -10,7 +10,7 @@ import { loadCachedVehicles, loadCovers, loadRentals, cacheOpenCheckoutMedia, fe
 import { useDisplayUri, warmDisplayUri } from '../../media';
 import { theme } from '../../theme';
 import { clearReturnedCheckinDrafts, unsavedVehicleIds } from '../../unsaved';
-import { subscriptionAllowsNewRental, SUBSCRIBE_NOTE } from '../../billing';
+import { newRentalBlockNote, subscriptionAllowsNewRental, SUBSCRIBE_NOTE } from '../../billing';
 import { clearPlanHold, watchPlanAccount } from '../../plan';
 import VehicleDetail from '../vehicle';
 
@@ -230,9 +230,9 @@ export default function VehicleListScreen() {
       void openRentalFor(vehicle.id).then((rental) => go(!!rental));
     };
     if (mode === 'checkout') {
-      void subscriptionAllowsNewRental().then((allowed) => {
+      void subscriptionAllowsNewRental().then(async (allowed) => {
         if (!allowed) {
-          setReturnNote(SUBSCRIBE_NOTE);
+          setReturnNote(await newRentalBlockNote());
           return;
         }
         start();

@@ -18,7 +18,7 @@ import { useDisplayUri } from '../../media';
 import { WebVinScanner, extractVin } from '../../components/vin-scanner';
 import { theme } from '../../theme';
 import { loadPlanLimit } from '../../plan';
-import { SUBSCRIBE_NOTE, subscriptionAllowsNewRental } from '../../billing';
+import { newRentalBlockNote, subscriptionAllowsNewRental } from '../../billing';
 
 function PageBar({ onBack }: { onBack?: () => void }) {
   return (
@@ -151,7 +151,7 @@ export default function AddScreen() {
     try {
       const allowed = await subscriptionAllowsNewRental().catch(() => false);
       if (!allowed) {
-        setError(SUBSCRIBE_NOTE);
+        setError(await newRentalBlockNote());
         return;
       }
       const limit = await loadPlanLimit();

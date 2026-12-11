@@ -127,7 +127,7 @@ export default function Terms() {
 
       <Text style={styles.heading}>10. Plans, price, and app stores</Text>
       <Text style={styles.body}>
-        A plan is a monthly subscription billed by the Apple App Store or Google Play, not by this app. The price is shown by the store before you subscribe.
+        A plan is a monthly subscription billed by the Apple App Store or Google Play, not by this app. The price is shown by the store before you subscribe. One subscription covers every phone signed in to the same account. Buy it on one store only. An App Store purchase and a Google Play purchase are two separate charges.
       </Text>
       <Text style={styles.body}>The monthly prices are:</Text>
       <Item>$29.99 per month for up to 5 machines.</Item>

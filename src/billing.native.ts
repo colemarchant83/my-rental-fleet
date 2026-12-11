@@ -17,9 +17,11 @@ import {
 import { db } from './firebase';
 import { currentOwnerId } from './account';
 import { PLANS } from './billing-plans';
+import { clearLoginSubscription, cachedLoginPlan, loginPlanAllows, newRentalBlockNote, readLoginPlan, saveLoginSubscription } from './billing-account';
 import { savePlanLimit, startDowngradeHold } from './plan';
 
 export { PLANS, SUBSCRIBE_NOTE } from './billing-plans';
+export { newRentalBlockNote } from './billing-account';
 
 const PLAN_IDS = PLANS.map((plan) => plan.id);
 const CACHE_KEY = 'mrf-subscription';
@@ -43,6 +45,17 @@ function withTimeout<T>(work: Promise<T>, ms: number) {
       },
     );
   });
+}
+
+function periodEnd(sub: ActiveSubscription) {
+  const ios = Number(sub.expirationDateIOS || 0);
+  if (ios > 0) {
+    const ms = ios < 1e12 ? ios * 1000 : ios;
+    if (ms > Date.now()) return ms;
+  }
+  const days = Number(sub.daysUntilExpirationIOS || 0);
+  if (days > 0) return Date.now() + days * DAY;
+  return Date.now() + 31 * DAY;
 }
 
 function limitFor(productId: string) {
@@ -120,6 +133,7 @@ export async function refreshSubscription(): Promise<SubscriptionState> {
     if (!current) {
       const next = { active: false, limit: null, checkedAt: Date.now(), fromStore: true as const };
       await writeCache({ active: false, limit: null, checkedAt: next.checkedAt });
+      if (previous?.active) await clearLoginSubscription();
       return next;
     }
     const limit = limitFor(current.productId);
@@ -130,6 +144,7 @@ export async function refreshSubscription(): Promise<SubscriptionState> {
       } catch {
         // The machine count is checked again on the plan screen.
       }
+      await saveLoginSubscription(periodEnd(current), limit);
     }
     await rememberTrialStart(current.transactionDate || Date.now());
     const next = { active: true, limit, checkedAt: Date.now(), fromStore: true as const };
@@ -144,6 +159,17 @@ export async function refreshSubscription(): Promise<SubscriptionState> {
 export async function subscriptionAllowsNewRental() {
   const cached = await readCache();
   if (cached?.active) {
+    void refreshSubscription();
+    return true;
+  }
+  const local = await cachedLoginPlan();
+  if (loginPlanAllows(local)) {
+    void refreshSubscription();
+    void readLoginPlan();
+    return true;
+  }
+  const login = await readLoginPlan();
+  if (loginPlanAllows(login)) {
     void refreshSubscription();
     return true;
   }
@@ -208,18 +234,31 @@ export function purchasePlan(limit: 5 | 10 | 30) {
 }
 
 export async function restorePlan() {
-  await withTimeout((async () => {
-    await initConnection();
-    await restorePurchases();
-  })(), 8000);
+  try {
+    await withTimeout((async () => {
+      await initConnection();
+      await restorePurchases();
+    })(), 8000);
+  } catch {
+    const login = await readLoginPlan();
+    if (loginPlanAllows(login)) return;
+    throw new Error('The store did not answer.');
+  }
   const next = await refreshSubscription();
-  if (!next.active) throw new Error('This store account does not have an active plan.');
+  if (next.active) return;
+  const login = await readLoginPlan();
+  if (loginPlanAllows(login)) return;
+  throw new Error(await newRentalBlockNote());
 }
 
 export async function trialFilesShouldBeDeleted(now = Date.now()) {
   const started = await trialFileStart();
   if (!started || now - started < 20 * DAY) return false;
+  const payer = await readCache();
   const state = await refreshSubscription();
-  if (!state.fromStore) return false;
-  return !state.active;
+  if (!state.fromStore || state.active) return false;
+  if (!payer?.active) return false;
+  const login = await readLoginPlan();
+  if (!login.known || loginPlanAllows(login, now)) return false;
+  return true;
 }

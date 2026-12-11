@@ -57,7 +57,7 @@ export default function PlanScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>Plan</Text>
-      <Text style={styles.body}>A plan is billed by the App Store or Google Play, not by this app. A new subscription includes a 14-day free trial. The store does not charge during those 14 days. Unless you cancel at least 24 hours before the trial ends, the store starts the paid plan.</Text>
+      <Text style={styles.body}>A plan is billed by the App Store or Google Play, not by this app. Buy it on one phone. Every phone signed in to this same email can use it. A new subscription includes a 14-day free trial. The store does not charge during those 14 days. Unless you cancel at least 24 hours before the trial ends, the store starts the paid plan.</Text>
       <Text style={styles.current}>{limit ? `Current plan: up to ${limit} machines` : 'No plan yet'} · You have {machines.length}</Text>
       <View style={styles.row}>
         {PLANS.map((plan) => (

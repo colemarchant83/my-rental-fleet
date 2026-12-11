@@ -12,7 +12,7 @@ import { useDisplayUri, warmDisplayUri } from '../media';
 import { theme } from '../theme';
 import { removeInspectionDraft, unsavedForVehicle, type UnsavedInspection } from '../unsaved';
 import { fleetOverPlan } from '../plan';
-import { SUBSCRIBE_NOTE, subscriptionAllowsNewRental } from '../billing';
+import { newRentalBlockNote, SUBSCRIBE_NOTE, subscriptionAllowsNewRental } from '../billing';
 import RentalHistory from './rental-history';
 
 type Vehicle = CachedVehicle;
@@ -380,9 +380,9 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
               setReturnNote('');
               router.push({ pathname: '/inspection', params: { vehicleId: id, type: 'checkout' } });
             };
-            void subscriptionAllowsNewRental().then((allowed) => {
+            void subscriptionAllowsNewRental().then(async (allowed) => {
               if (!allowed) {
-                setReturnNote(SUBSCRIBE_NOTE);
+                setReturnNote(await newRentalBlockNote());
                 return;
               }
               void fleetOverPlan().then((over) => {
