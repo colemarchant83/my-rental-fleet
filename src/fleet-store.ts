@@ -458,12 +458,8 @@ function sameStoredRentals(a: LocalRental[], b: LocalRental[]) {
 }
 
 async function storeRentalsIfChanged(current: LocalRental[], next: LocalRental[]) {
-  const latest = await loadRentals();
-  const base = next.length ? next : current;
-  const openNow = latest.filter((rental) => !rentalIsReturned(rental) && !base.some((item) => sameRentalRecord(item, rental)));
-  const returnedNow = latest.filter((rental) => rentalIsReturned(rental) && base.some((item) => sameRentalRecord(item, rental) && !rentalIsReturned(item)));
-  const pruned = await prunePhoneRentals(mergeRentalLists(mergeRentalLists(base, openNow), returnedNow));
-  if (!sameStoredRentals(latest, pruned)) await saveRentals(pruned);
+  const pruned = await prunePhoneRentals(next);
+  if (!sameStoredRentals(current, pruned)) await saveRentals(pruned);
   return pruned;
 }
 
@@ -1086,41 +1082,10 @@ function rentalCardPayload(rental: LocalRental) {
   };
 }
 
-async function serverReturnedCard(remoteId: string): Promise<LocalRental | undefined> {
-  const snap = await orTimeout(getDoc(doc(db, 'rentals', remoteId)), 8000);
-  if (!snap.exists()) return undefined;
-  const card = rentalFromDoc(snap.id, snap.data() as Record<string, unknown>);
-  return rentalIsReturned(card) ? card : undefined;
-}
-
-async function adoptServerReturn(card: LocalRental) {
-  await rememberRentals([card]);
-  if (!card.vehicleId || activeOpenRental(await loadRentals(), card.vehicleId)) return;
-  const saved = await loadCachedVehicles();
-  const vehicle = saved.find((item) => item.id === card.vehicleId);
-  if (!vehicle || !isOutStatus(vehicle.status)) return;
-  await saveCachedVehicles(saved.map((item) => item.id === card.vehicleId ? { ...item, status: 'Available', renterName: undefined } : item));
-  await orTimeout(updateDoc(doc(db, 'vehicles', card.vehicleId), {
-    status: 'Available',
-    renterName: deleteField(),
-  }), 8000).catch(() => undefined);
-}
-
 /** Put the rental card where the other phones can see it, before the photos and video upload. */
 async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
   if (!(await knownOnline())) return rental;
   const latest = (await loadRentals()).find((item) => item.localId === rental.localId) ?? rental;
-  if (!rentalIsReturned(latest) && latest.remoteId) {
-    try {
-      const returned = await serverReturnedCard(latest.remoteId);
-      if (returned) {
-        await adoptServerReturn(returned);
-        return returned;
-      }
-    } catch {
-      return latest;
-    }
-  }
   const payload = rentalCardPayload(latest);
   try {
     let remoteId = latest.remoteId;
@@ -1140,14 +1105,7 @@ async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
     const rentals = await loadRentals();
     const saved = rentals.find((item) => item.localId === latest.localId);
     await saveRentals(rentals.map((item) => (item.localId === latest.localId ? { ...item, remoteId, serverReceivedAt, sync: item.sync === 'synced' ? item.sync : 'pending' as const } : item)));
-    const shared = { ...(saved ?? latest), remoteId, serverReceivedAt };
-    if (!rentalIsReturned(shared) && shared.vehicleId) {
-      await orTimeout(updateDoc(doc(db, 'vehicles', shared.vehicleId), {
-        status: 'Out on rent',
-        renterName: shared.renterName,
-      }), 8000);
-    }
-    return shared;
+    return { ...(saved ?? latest), remoteId, serverReceivedAt };
   } catch {
     return latest;
   }
@@ -1449,40 +1407,6 @@ function retrySyncSoon() {
   }, 15000);
 }
 
-async function restoreReturnsMissingOnServer() {
-  const rentals = await loadRentals();
-  const newest = new Map<string, LocalRental>();
-  for (const rental of rentals) {
-    if (!rentalIsReturned(rental) || !rental.remoteId || !rental.vehicleId) continue;
-    const current = newest.get(rental.vehicleId);
-    if (!current || rentalEventTime(rental) > rentalEventTime(current)) newest.set(rental.vehicleId, rental);
-  }
-  for (const rental of newest.values()) {
-    let serverCard: LocalRental;
-    try {
-      const snap = await orTimeout(getDoc(doc(db, 'rentals', rental.remoteId!)), 8000);
-      if (!snap.exists()) continue;
-      serverCard = rentalFromDoc(snap.id, snap.data() as Record<string, unknown>);
-    } catch {
-      continue;
-    }
-    if (rentalIsReturned(serverCard) || !sameRentalRecord(serverCard, rental)) continue;
-    await shareRentalCard(rental);
-    const confirmed = await serverReturnedCard(rental.remoteId!).catch(() => undefined);
-    if (!confirmed) continue;
-    if (activeOpenRental(await loadRentals(), rental.vehicleId)) continue;
-    const saved = await loadCachedVehicles();
-    const vehicle = saved.find((item) => item.id === rental.vehicleId);
-    if (vehicle && isOutStatus(vehicle.status)) {
-      await saveCachedVehicles(saved.map((item) => item.id === rental.vehicleId ? { ...item, status: 'Available', renterName: undefined } : item));
-    }
-    await orTimeout(updateDoc(doc(db, 'vehicles', rental.vehicleId), {
-      status: 'Available',
-      renterName: deleteField(),
-    }), 8000).catch(() => undefined);
-  }
-}
-
 export async function syncAll() {
   if (syncing) {
     queued = true;
@@ -1508,7 +1432,6 @@ export async function syncAll() {
         retrySyncSoon();
         return;
       }
-      await restoreReturnsMissingOnServer();
       const openCards = await loadRentals();
       for (const rental of openCards) {
         if (rentalIsReturned(rental)) continue;
@@ -1709,25 +1632,10 @@ export async function reconcilePhoneRentals(remoteOpen: LocalRental[]) {
 
 /** The rental card is what makes a machine out. Copy that onto the saved machine so it still shows out with no service. */
 export async function markVehiclesOutForRentals(openRentals: LocalRental[]) {
-  const stillOpen: LocalRental[] = [];
+  const all = mergeRentalLists(await loadRentals(), openRentals);
+  const byVehicle = new Map<string, LocalRental>();
   for (const rental of openRentals) {
     if (!rental.vehicleId || rentalIsReturned(rental)) continue;
-    if (rental.remoteId) {
-      try {
-        const returned = await serverReturnedCard(rental.remoteId);
-        if (returned) {
-          await adoptServerReturn(returned);
-          continue;
-        }
-      } catch {
-        continue;
-      }
-    }
-    stillOpen.push(rental);
-  }
-  const all = mergeRentalLists(await loadRentals(), stillOpen);
-  const byVehicle = new Map<string, LocalRental>();
-  for (const rental of stillOpen) {
     const active = activeOpenRental(all, rental.vehicleId);
     if (!active || active.localId !== rental.localId) continue;
     byVehicle.set(rental.vehicleId, rental);
@@ -1743,10 +1651,11 @@ export async function markVehiclesOutForRentals(openRentals: LocalRental[]) {
     return { ...vehicle, status: 'Out on rent', renterName: rental.renterName };
   });
   if (changed) await saveCachedVehicles(next);
-  await pushVehicleOut(byVehicle, saved);
+  void pushVehicleOut(byVehicle, saved);
 }
 
 async function pushVehicleOut(byVehicle: Map<string, LocalRental>, saved: CachedVehicle[]) {
+  if (!(await knownOnline())) return;
   for (const [vehicleId, rental] of byVehicle) {
     const vehicle = saved.find((item) => item.id === vehicleId);
     if (vehicle && isOutStatus(vehicle.status) && vehicle.renterName === rental.renterName) continue;
