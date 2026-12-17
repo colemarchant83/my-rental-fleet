@@ -1,12 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { deleteField, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { currentOwnerId } from './account';
 import { SUBSCRIBE_NOTE } from './billing-plans';
 
 const LOGIN_KEY = 'mrf-login-plan';
 
-export type LoginPlan = { active: boolean; expiresAt: number; limit: number | null; known: boolean };
+export type LoginPlan = { active: boolean; expiresAt: number; limit: number | null; known: boolean; uid: string };
 
 function withTimeout<T>(work: Promise<T>, ms: number) {
   return new Promise<T>((resolve, reject) => {
@@ -25,7 +25,7 @@ function withTimeout<T>(work: Promise<T>, ms: number) {
 }
 
 function empty(): LoginPlan {
-  return { active: false, expiresAt: 0, limit: null, known: false };
+  return { active: false, expiresAt: 0, limit: null, known: false, uid: '' };
 }
 
 export function loginPlanAllows(plan: LoginPlan, now = Date.now()) {
@@ -33,13 +33,14 @@ export function loginPlanAllows(plan: LoginPlan, now = Date.now()) {
 }
 
 export async function cachedLoginPlan(): Promise<LoginPlan> {
+  const uid = currentOwnerId();
   const raw = await AsyncStorage.getItem(LOGIN_KEY).catch(() => null);
-  if (!raw) return empty();
+  if (!uid || !raw) return empty();
   try {
     const parsed = JSON.parse(raw) as LoginPlan;
-    if (!parsed || typeof parsed.active !== 'boolean') return empty();
+    if (!parsed || parsed.uid !== uid || typeof parsed.active !== 'boolean') return empty();
     const limit = parsed.limit === 5 || parsed.limit === 10 || parsed.limit === 30 ? parsed.limit : null;
-    return { active: parsed.active, expiresAt: Number(parsed.expiresAt) || 0, limit, known: true };
+    return { active: parsed.active, expiresAt: Number(parsed.expiresAt) || 0, limit, known: true, uid };
   } catch {
     return empty();
   }
@@ -50,9 +51,11 @@ async function writeCachedLogin(plan: LoginPlan) {
 }
 
 export async function readLoginPlan(): Promise<LoginPlan> {
+  const uid = currentOwnerId();
   const cached = await cachedLoginPlan();
+  if (!uid) return empty();
   try {
-    const snap = await withTimeout(getDoc(doc(db, 'accounts', currentOwnerId())), 2500);
+    const snap = await withTimeout(getDoc(doc(db, 'accounts', uid)), 2500);
     const rawLimit = snap.get('planLimit');
     const limit = rawLimit === 5 || rawLimit === 10 || rawLimit === 30 ? rawLimit : null;
     const next: LoginPlan = {
@@ -60,6 +63,7 @@ export async function readLoginPlan(): Promise<LoginPlan> {
       expiresAt: Number(snap.get('subscriptionExpiresAt') || 0),
       limit,
       known: true,
+      uid,
     };
     await writeCachedLogin(next);
     return next;
@@ -69,7 +73,8 @@ export async function readLoginPlan(): Promise<LoginPlan> {
 }
 
 export async function saveLoginSubscription(expiresAt: number, limit: number) {
-  await writeCachedLogin({ active: true, expiresAt, limit, known: true });
+  const uid = currentOwnerId();
+  await writeCachedLogin({ active: true, expiresAt, limit, known: true, uid: uid || '' });
   try {
     const uid = currentOwnerId();
     await setDoc(doc(db, 'accounts', uid), {
@@ -83,20 +88,21 @@ export async function saveLoginSubscription(expiresAt: number, limit: number) {
 }
 
 export async function clearLoginSubscription() {
-  const existing = await cachedLoginPlan();
-  await writeCachedLogin({ active: false, expiresAt: existing.expiresAt, limit: existing.limit, known: true });
+  const uid = currentOwnerId();
+  await writeCachedLogin({ active: false, expiresAt: 0, limit: null, known: true, uid: uid || '' });
   try {
     const uid = currentOwnerId();
-    await setDoc(doc(db, 'accounts', uid), { ownerId: uid, subscriptionActive: false }, { merge: true });
+    await setDoc(doc(db, 'accounts', uid), {
+      ownerId: uid,
+      subscriptionActive: false,
+      planLimit: deleteField(),
+      subscriptionExpiresAt: deleteField(),
+    }, { merge: true });
   } catch {
     // Leave the login as it was until this phone can reach it.
   }
 }
 
 export async function newRentalBlockNote() {
-  const login = await readLoginPlan();
-  if (login.known && login.expiresAt > 0) {
-    return 'This login already has a plan. Open the app on the phone that bought it so the store can update the date. Do not buy a second plan.';
-  }
   return SUBSCRIBE_NOTE;
 }

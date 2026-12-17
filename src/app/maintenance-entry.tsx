@@ -82,7 +82,7 @@ export default function MaintenanceEntryScreen() {
     }
     setSaving(true);
     setError('');
-    void saveMaintenance({ localId, vehicleId, date: date || todayIso(), work, notes, miles, hours, cost, photos })
+    void saveMaintenance({ localId, vehicleId, date: localId ? (date || todayIso()) : todayIso(), work, notes, miles, hours, cost, photos })
       .then(() => router.back())
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not save this record.'))
       .finally(() => setSaving(false));
@@ -282,7 +282,9 @@ export default function MaintenanceEntryScreen() {
         <>
           <Text style={styles.heading}>New maintenance record</Text>
           <Text style={styles.label}>Date</Text>
-          <TextInput style={styles.input} value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" placeholderTextColor={theme.muted} />
+          <View style={styles.input}>
+            <Text style={styles.dateShown}>{formatDay(todayIso())}</Text>
+          </View>
           <Text style={styles.label}>What was done</Text>
           <TextInput style={styles.input} value={work} onChangeText={setWork} placeholder="Oil change, tire repair..." placeholderTextColor={theme.muted} />
           <Text style={styles.label}>Miles</Text>
@@ -407,6 +409,7 @@ const styles = StyleSheet.create({
   noteBody: { color: theme.text, marginTop: 6, fontSize: 16, lineHeight: 22 },
   label: { color: theme.muted, fontWeight: '700', marginTop: 16 },
   input: { backgroundColor: theme.input, borderRadius: 12, padding: 14, marginTop: 8, color: theme.text },
+  dateShown: { color: theme.text, fontSize: 16 },
   notes: { minHeight: 110, textAlignVertical: 'top' },
   stamp: { color: theme.muted, marginTop: 12 },
   error: { color: theme.danger, marginTop: 12 },

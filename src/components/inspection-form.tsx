@@ -6,7 +6,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Image as PhotoImage, type ImageRef } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { SPOTS, emptySide, formatDay, formatStamp, keepPhoto, keepVideo, returnFuelIsLower, type InspectionSide, type SpotId } from '../fleet-store';
+import { SPOTS, emptySide, formatDay, formatStamp, keepPhoto, keepVideo, returnFuelIsLower, todayIso, type InspectionSide, type SpotId } from '../fleet-store';
 import { ZoomModal } from './zoom-modal';
 import { WalkaroundRecorder, primeWalkaroundCamera } from './walkaround-recorder';
 import { contentTypeFor, deleteStoredFile, fingerprint, isStoredFile, mediaByteSize, readStoredBlob, resolveStoredUri, useDisplayUri } from '../media';
@@ -66,7 +66,6 @@ type Props = {
 
 export function InspectionForm({ mode, renterName, renterLocked, onRenterName, side, checkout, onChange, onSave, onCancel, saving, error }: Props) {
   const [fuelOpen, setFuelOpen] = useState(false);
-  const [dateOpen, setDateOpen] = useState(false);
   const [cameraSpot, setCameraSpot] = useState<SpotId | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState('');
@@ -257,9 +256,9 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
       <View style={styles.row}>
         <View style={styles.col}>
           <Text style={styles.label}>Date</Text>
-          <Pressable style={styles.input} onPress={() => setDateOpen(true)}>
-            <Text style={styles.inputText}>{formatDay(side.date)}</Text>
-          </Pressable>
+          <View style={styles.input}>
+            <Text style={styles.inputText}>{formatDay(todayIso())}</Text>
+          </View>
         </View>
         <View style={styles.col}>
           <Text style={styles.label}>Fuel level</Text>
@@ -281,7 +280,6 @@ export function InspectionForm({ mode, renterName, renterLocked, onRenterName, s
           })}
         </View>
       ) : null}
-      {dateOpen ? <DateSheet value={side.date} onPick={(date) => { patch({ date }); setDateOpen(false); }} onClose={() => setDateOpen(false)} /> : null}
 
       <View style={styles.row}>
         <View style={styles.col}>
@@ -1043,37 +1041,6 @@ function MediaImage({ uri, remoteUrl, style, onOpen, enlarge = true }: { uri: st
   );
 }
 
-function DateSheet({ value, onPick, onClose }: { value: string; onPick: (iso: string) => void; onClose: () => void }) {
-  const [year, month] = value.split('-').map(Number);
-  const [cursor, setCursor] = useState({ year: year || 2026, month: month || 1 });
-  const count = new Date(cursor.year, cursor.month, 0).getDate();
-  const pad = new Date(cursor.year, cursor.month - 1, 1).getDay();
-  const cells = [...Array(pad).fill(0), ...Array.from({ length: count }, (_, index) => index + 1)];
-  const label = new Date(cursor.year, cursor.month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-
-  return (
-    <View style={styles.calendar}>
-      <View style={styles.calHead}>
-        <Pressable onPress={() => setCursor((item) => item.month === 1 ? { year: item.year - 1, month: 12 } : { ...item, month: item.month - 1 })}><Text style={styles.calNav}>‹</Text></Pressable>
-        <Text style={styles.spotTitle}>{label}</Text>
-        <Pressable onPress={() => setCursor((item) => item.month === 12 ? { year: item.year + 1, month: 1 } : { ...item, month: item.month + 1 })}><Text style={styles.calNav}>›</Text></Pressable>
-      </View>
-      <View style={styles.days}>
-        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, index) => <Text key={`${day}${index}`} style={styles.dow}>{day}</Text>)}
-        {cells.map((day, index) => {
-          const iso = `${cursor.year}-${String(cursor.month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-          return (
-            <Pressable key={`${day}-${index}`} style={styles.day} onPress={() => day && onPick(iso)}>
-              <Text style={[styles.dayText, iso === value && styles.dayOn]}>{day || ''}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <Pressable onPress={onClose}><Text style={styles.remove}>Close</Text></Pressable>
-    </View>
-  );
-}
-
 export function freshInspection() {
   return emptySide();
 }
@@ -1143,14 +1110,6 @@ const styles = StyleSheet.create({
   cancelInspection: { alignItems: 'center', marginTop: 14, paddingVertical: 8 },
   cancelInspectionText: { color: theme.danger, fontWeight: '700', fontSize: 15 },
   cancelWide: { backgroundColor: theme.danger, borderRadius: 14, paddingVertical: 16, alignItems: 'center', marginTop: 18 },
-  calendar: { backgroundColor: theme.card, borderRadius: 16, padding: 12, marginTop: 8, borderWidth: 1, borderColor: theme.line },
-  calHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  calNav: { fontSize: 24, color: theme.accent, paddingHorizontal: 8 },
-  days: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 },
-  dow: { width: '14.28%', textAlign: 'center', color: theme.muted, fontSize: 12 },
-  day: { width: '14.28%', paddingVertical: 8, alignItems: 'center' },
-  dayText: { color: theme.text },
-  dayOn: { backgroundColor: theme.accent, color: theme.white, overflow: 'hidden', borderRadius: 12, paddingHorizontal: 8 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(28,25,23,0.45)', justifyContent: 'center', padding: 24 },
   modalCard: { backgroundColor: theme.card, borderRadius: 16, padding: 18, maxHeight: '85%' },
   webCamera: { height: 280, borderRadius: 12, overflow: 'hidden', backgroundColor: '#000', marginBottom: 12 },

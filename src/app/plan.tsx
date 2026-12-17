@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { currentOwnerId } from '../account';
-import { PLANS, purchasePlan, refreshSubscription, restorePlan } from '../billing';
+import { PLANS, purchasePlan, refreshSubscription, restorePlan, storeIsBilling, trialFileStart } from '../billing';
 import { watchPlanLimit } from '../plan';
 import { theme } from '../theme';
 
@@ -12,29 +12,83 @@ type Machine = { id: string; nickname?: string; yearMakeModel?: string };
 
 export default function PlanScreen() {
   const [limit, setLimit] = useState<number | null>(null);
+  const [pendingLimit, setPendingLimit] = useState<number | null>(null);
   const [machines, setMachines] = useState<Machine[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
+  const [usedTrial, setUsedTrial] = useState(false);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const stop = watchPlanLimit(setLimit);
-    void refreshSubscription().catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      if (timer) clearTimeout(timer);
+      void refreshSubscription().then((state) => {
+        const waiting = state.pendingLimit && state.limit && state.pendingLimit < state.limit ? state.pendingLimit : null;
+        setPendingLimit(waiting);
+        if (!state.renewsAt || state.renewsAt <= Date.now()) return;
+        const delay = Math.min(state.renewsAt - Date.now() + 1500, 60 * 60 * 1000);
+        timer = setTimeout(look, delay);
+      }).catch(() => undefined);
+    };
+    look();
+    const active = AppState.addEventListener('change', (next) => {
+      if (next === 'active') look();
+    });
+    void trialFileStart().then((started) => setUsedTrial(started > 0)).catch(() => undefined);
     void getDocs(query(collection(db, 'vehicles'), where('ownerId', '==', currentOwnerId())))
       .then((snap) => setMachines(snap.docs.map((item) => ({ id: item.id, ...item.data() }) as Machine)))
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load machines'));
-    return stop;
-  }, []);
+    return () => {
+      stop();
+      active.remove();
+      if (timer) clearTimeout(timer);
+    };
+  }, [tick]);
 
   const buy = async (size: 5 | 10 | 30) => {
     setBusy(true);
     setError('');
     setSaved('');
+    const already = usedTrial || limit != null;
     try {
+      if (Platform.OS !== 'web') {
+        try {
+          if (await storePaysForOtherLogin()) {
+            setError('This store account already pays for a different login.');
+            return;
+          }
+        } catch {
+          setError('The store did not answer.');
+          return;
+        }
+        if (limit != null) {
+          let here = false;
+          try {
+            here = await storeIsBilling();
+          } catch {
+            setError('The store did not answer.');
+            return;
+          }
+          if (!here) {
+            setError('This email already has a plan. It works on this phone. Buying here would start a second charge. Cancel the other store first if you want to switch.');
+            return;
+          }
+        }
+      }
       await purchasePlan(size);
-      setSaved(`The ${size} machine plan is active. It includes a 14-day free trial. The store does not charge during those 14 days.`);
+      setUsedTrial(true);
+      if (!(limit != null && size < limit)) {
+        setSaved(already
+          ? 'The store confirmed the change. The current plan above is the one this login will use. This does not start another free trial.'
+          : 'The store confirmed the plan. The current plan above is the one this login will use. It includes a 14-day free trial. The store does not charge during those 14 days.');
+      }
+      setTick((value) => value + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The purchase did not finish.');
+      const message = err instanceof Error ? err.message : 'The purchase did not finish.';
+      if (message !== 'The store did not answer.') setError(message);
     } finally {
       setBusy(false);
     }
@@ -48,7 +102,8 @@ export default function PlanScreen() {
       await restorePlan();
       setSaved('The store plan is active on this phone.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The plan could not be restored.');
+      const message = err instanceof Error ? err.message : 'The plan could not be restored.';
+      if (message !== 'The store did not answer.') setError(message);
     } finally {
       setBusy(false);
     }
@@ -57,14 +112,17 @@ export default function PlanScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>Plan</Text>
-      <Text style={styles.body}>A plan is billed by the App Store or Google Play, not by this app. Buy it on one phone. Every phone signed in to this same email can use it. A new subscription includes a 14-day free trial. The store does not charge during those 14 days. Unless you cancel at least 24 hours before the trial ends, the store starts the paid plan.</Text>
+      <Text style={styles.body}>{limit || usedTrial
+        ? 'A plan is billed by the App Store or Google Play, not by this app. Buy it on one phone. Every phone signed in to this same email can use it. Changing plans does not start another free trial. The one free trial is used the first time a plan is bought.'
+        : 'A plan is billed by the App Store or Google Play, not by this app. Buy it on one phone. Every phone signed in to this same email can use it. A new subscription includes a 14-day free trial. The store does not charge during those 14 days. Unless you cancel at least 24 hours before the trial ends, the store starts the paid plan.'}</Text>
       <Text style={styles.current}>{limit ? `Current plan: up to ${limit} machines` : 'No plan yet'} · You have {machines.length}</Text>
       <View style={styles.row}>
         {PLANS.map((plan) => (
           <Pressable key={plan.limit} style={[styles.choice, limit === plan.limit && styles.choiceOn]} disabled={busy} onPress={() => void buy(plan.limit)}>
-            <Text style={styles.choiceText}>Up to {plan.limit}</Text>
+            <Text style={styles.choiceText}>Up to {plan.limit} machines</Text>
             <Text style={styles.price}>{plan.price}/month</Text>
-            <Text style={styles.trial}>14-day free trial</Text>
+            {limit || usedTrial ? null : <Text style={styles.trial}>14-day free trial</Text>}
+            {pendingLimit === plan.limit && limit ? <Text style={styles.pending}>Purchase confirmed. This plan starts at renewal. This login stays on {limit} until then.</Text> : null}
           </Pressable>
         ))}
       </View>
@@ -100,6 +158,7 @@ const styles = StyleSheet.create({
   choiceText: { color: theme.text, fontWeight: '800', fontSize: 18 },
   price: { color: theme.text, marginTop: 4 },
   trial: { color: theme.muted, marginTop: 2 },
+  pending: { color: theme.text, marginTop: 8, lineHeight: 20 },
   restore: { marginTop: 14, alignSelf: 'flex-start' },
   restoreText: { color: theme.action, fontWeight: '800' },
   machine: { marginTop: 10, backgroundColor: theme.card, borderRadius: 14, borderWidth: 1, borderColor: theme.line, padding: 14 },

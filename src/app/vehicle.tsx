@@ -30,6 +30,7 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
   const [cover, setCover] = useState<CoverPhoto | undefined>();
   const [editing, setEditing] = useState(false);
   const editingRef = useRef(false);
+  const startingCheckout = useRef(false);
   const [nickname, setNickname] = useState('');
   const [nicknameError, setNicknameError] = useState('');
   const [showSpecs, setShowSpecs] = useState(false);
@@ -376,23 +377,34 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
         style={styles.save}
         onPress={() => {
           if (!out) {
+            if (startingCheckout.current) return;
+            startingCheckout.current = true;
+            const release = () => {
+              startingCheckout.current = false;
+            };
             const start = () => {
               setReturnNote('');
               router.push({ pathname: '/inspection', params: { vehicleId: id, type: 'checkout' } });
+              setTimeout(release, 1500);
             };
             void subscriptionAllowsNewRental().then(async (allowed) => {
               if (!allowed) {
                 setReturnNote(await newRentalBlockNote());
+                release();
                 return;
               }
               void fleetOverPlan().then((over) => {
                 if (over) {
                   setReturnNote('Your smaller plan started before the extra machines were deleted. New rentals are stopped. You can still open old cards, save any you need, and check in a machine that is already out. Delete the extra machines or upgrade to a larger plan to start new rentals again. Deleting erases that machine\'s cards, photos, and video.');
+                  release();
                   return;
                 }
                 start();
-              }, start);
-            }, () => setReturnNote(SUBSCRIBE_NOTE));
+              }, () => start());
+            }, () => {
+              setReturnNote(SUBSCRIBE_NOTE);
+              release();
+            });
             return;
           }
           if (!id) return;

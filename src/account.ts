@@ -67,7 +67,7 @@ export async function sendVerificationEmail() {
   if (!user) throw new Error('Sign in before confirming the email.');
   try {
     await sendEmailVerification(user, {
-      url: 'https://my-rental-fleet.com',
+      url: 'https://my-rental-fleet.com/email-confirmed',
       handleCodeInApp: false,
     });
   } catch (error) {

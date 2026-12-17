@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import NetInfo from '@react-native-community/netinfo';
+import { collection, deleteField, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { Platform } from 'react-native';
 import {
   fetchProducts,
   finishTransaction,
   getActiveSubscriptions,
+  getAvailablePurchases,
   initConnection,
   isUserCancelledError,
   purchaseErrorListener,
@@ -14,11 +16,13 @@ import {
   type ActiveSubscription,
   type ProductSubscription,
 } from 'expo-iap';
+import { subscriptionStatusIOS } from 'expo-iap/build/modules/ios';
 import { db } from './firebase';
 import { currentOwnerId } from './account';
 import { PLANS } from './billing-plans';
 import { clearLoginSubscription, cachedLoginPlan, loginPlanAllows, newRentalBlockNote, readLoginPlan, saveLoginSubscription } from './billing-account';
-import { savePlanLimit, startDowngradeHold } from './plan';
+import { savePlanLimit, startDowngradeHold, loadPlanLimit } from './plan';
+import { decidePlanChange, earlierSchedule, isPlanSize, storeAcceptedChange, type PlanSize, type ScheduledPlan } from './plan-change';
 
 export { PLANS, SUBSCRIBE_NOTE } from './billing-plans';
 export { newRentalBlockNote } from './billing-account';
@@ -26,10 +30,17 @@ export { newRentalBlockNote } from './billing-account';
 const PLAN_IDS = PLANS.map((plan) => plan.id);
 const CACHE_KEY = 'mrf-subscription';
 const TRIAL_KEY = 'mrf-trial-started';
+const STORE_OWNER_KEY = 'mrf-store-owner';
+const NEXT_KEY = 'mrf-plan-next';
 const DAY = 24 * 60 * 60 * 1000;
 
-type Cache = { active: boolean; limit: number | null; checkedAt: number };
-type SubscriptionState = Cache & { fromStore: boolean };
+type Cache = { active: boolean; limit: number | null; checkedAt: number; uid: string };
+type SubscriptionState = Cache & { fromStore: boolean; blocked?: boolean; storeHasPlan?: boolean; renewsAt?: number; pendingLimit?: number | null };
+
+function waitingLimit(current: number | null | undefined, scheduled: ScheduledPlan | null | undefined) {
+  if (!scheduled || scheduled.applied || !current || !isPlanSize(scheduled.limit)) return null;
+  return scheduled.limit < current ? scheduled.limit : null;
+}
 
 function withTimeout<T>(work: Promise<T>, ms: number) {
   return new Promise<T>((resolve, reject) => {
@@ -47,27 +58,171 @@ function withTimeout<T>(work: Promise<T>, ms: number) {
   });
 }
 
-function periodEnd(sub: ActiveSubscription) {
-  const ios = Number(sub.expirationDateIOS || 0);
-  if (ios > 0) {
-    const ms = ios < 1e12 ? ios * 1000 : ios;
-    if (ms > Date.now()) return ms;
-  }
-  const days = Number(sub.daysUntilExpirationIOS || 0);
-  if (days > 0) return Date.now() + days * DAY;
-  return Date.now() + 31 * DAY;
+function limitFor(productId: string): PlanSize | null {
+  const limit = PLANS.find((plan) => plan.id === productId)?.limit ?? null;
+  return isPlanSize(limit) ? limit : null;
 }
 
-function limitFor(productId: string) {
-  return PLANS.find((plan) => plan.id === productId)?.limit ?? null;
+function asMillis(value: number) {
+  if (!value || value <= 0) return 0;
+  return value < 1e12 ? value * 1000 : value;
+}
+
+function expiresAt(sub: ActiveSubscription) {
+  const ios = asMillis(Number(sub.expirationDateIOS || 0));
+  if (ios > 0) return ios;
+  const days = Number(sub.daysUntilExpirationIOS || 0);
+  if (days > 0) return Date.now() + days * DAY;
+  return 0;
+}
+
+function nextProductLimit(sub: ActiveSubscription) {
+  const renewal = sub.renewalInfoIOS;
+  const pendingId = renewal?.pendingUpgradeProductId || '';
+  const preference = renewal?.autoRenewPreference || '';
+  const nextId = pendingId && pendingId !== sub.productId ? pendingId : preference && preference !== sub.productId ? preference : '';
+  return nextId ? limitFor(nextId) : null;
+}
+
+function renewalMoment(sub: ActiveSubscription | undefined) {
+  if (!sub) return 0;
+  const exp = expiresAt(sub);
+  const renewal = asMillis(Number(sub.renewalInfoIOS?.renewalDate || 0));
+  if (exp > 0) return exp;
+  if (renewal > 0) return renewal;
+  return 0;
+}
+
+function asScheduled(value: unknown, uid: string): ScheduledPlan | null {
+  if (!value || typeof value !== 'object') return null;
+  const parsed = value as ScheduledPlan;
+  if (!isPlanSize(parsed.limit) || parsed.uid !== uid) return null;
+  const until = Number(parsed.until) || 0;
+  if (until < 0) return null;
+  return { uid, limit: parsed.limit, until, applied: parsed.applied === true, endsAt: Number(parsed.endsAt) || 0 };
+}
+
+async function readLocalNext(uid: string) {
+  const raw = await AsyncStorage.getItem(NEXT_KEY).catch(() => null);
+  if (!raw) return null;
+  try {
+    return asScheduled(JSON.parse(raw), uid);
+  } catch {
+    return null;
+  }
+}
+
+async function readNextPlan(uid: string): Promise<ScheduledPlan | null> {
+  const local = await readLocalNext(uid);
+  try {
+    const snap = await getDoc(doc(db, 'accounts', uid));
+    const remote = asScheduled({
+      uid,
+      limit: snap.get('planNextLimit'),
+      until: snap.get('planNextAt'),
+      applied: snap.get('planNextApplied') === true,
+      endsAt: snap.get('planNextEndsAt'),
+    }, uid);
+    return earlierSchedule(local, remote);
+  } catch {
+    return local;
+  }
+}
+
+async function writeNextPlan(next: ScheduledPlan | null) {
+  const uid = next?.uid || currentOwnerId();
+  const kept = next && !next.applied ? earlierSchedule(await readLocalNext(next.uid), next) : next;
+  if (!kept) await AsyncStorage.removeItem(NEXT_KEY).catch(() => undefined);
+  else await AsyncStorage.setItem(NEXT_KEY, JSON.stringify(kept)).catch(() => undefined);
+  if (!uid) return kept;
+  try {
+    await setDoc(doc(db, 'accounts', uid), kept ? {
+      ownerId: uid,
+      planNextLimit: kept.limit,
+      planNextAt: kept.until,
+      planNextApplied: kept.applied,
+      planNextEndsAt: kept.endsAt,
+    } : {
+      ownerId: uid,
+      planNextLimit: deleteField(),
+      planNextAt: deleteField(),
+      planNextApplied: deleteField(),
+      planNextEndsAt: deleteField(),
+    }, { merge: true });
+  } catch {
+    // This phone already has the renewal time. The login gets it on the next save.
+  }
+  return kept;
+}
+
+async function attachRenewal(sub: ActiveSubscription | undefined) {
+  if (!sub || Platform.OS !== 'ios') return sub;
+  const info = sub.renewalInfoIOS;
+  if (info && (info.renewalDate || info.autoRenewPreference || info.pendingUpgradeProductId)) return sub;
+  try {
+    const statuses = await subscriptionStatusIOS(sub.productId);
+    const next = statuses.map((item) => item.renewalInfo).find((item) => item && (item.autoRenewPreference || item.pendingUpgradeProductId || item.renewalDate));
+    if (!next) return sub;
+    return { ...sub, renewalInfoIOS: { ...info, ...next, willAutoRenew: next.willAutoRenew ?? info?.willAutoRenew ?? false } };
+  } catch {
+    return sub;
+  }
+}
+
+function pickInForce(subs: ActiveSubscription[]) {
+  const now = Date.now();
+  return subs
+    .filter((item) => {
+      if (!limitFor(item.productId)) return false;
+      const exp = expiresAt(item);
+      if (exp > 0) return exp > now;
+      return item.isActive;
+    })
+    .sort((a, b) => (b.transactionDate || 0) - (a.transactionDate || 0))[0];
+}
+
+/** True only when this phone's store, Apple or Google, already has a plan. The other store does not count. */
+export async function storeIsBilling() {
+  const active = await withTimeout((async () => {
+    await initConnection();
+    return getActiveSubscriptions(PLAN_IDS);
+  })(), 8000);
+  return Boolean(pickInForce(active));
+}
+
+/** True when the receipt on this phone is already tied to a different login. Does not change that receipt or this login's plan. */
+export async function storePaysForOtherLogin() {
+  const uid = currentOwnerId();
+  if (!uid) return false;
+  const active = await withTimeout((async () => {
+    await initConnection();
+    return getActiveSubscriptions(PLAN_IDS);
+  })(), 8000);
+  const current = pickInForce(active);
+  const known = active.filter((item) => limitFor(item.productId));
+  const latest = [...known].sort((a, b) => (b.transactionDate || 0) - (a.transactionDate || 0))[0];
+  const forOwner = current || latest;
+  if (!forOwner) return false;
+  const deviceOwner = await readStoreOwner();
+  const keys = storeKeys(forOwner);
+  let ownedHere = false;
+  for (const key of keys) {
+    const snap = await getDoc(doc(db, 'storePlans', planDocId(key)));
+    const owner = snap.get('ownerId');
+    if (typeof owner === 'string' && owner && owner !== uid) return true;
+    if (owner === uid) ownedHere = true;
+  }
+  return Boolean(deviceOwner && deviceOwner !== uid && !ownedHere);
 }
 
 async function readCache(): Promise<Cache | null> {
+  const uid = currentOwnerId();
   const raw = await AsyncStorage.getItem(CACHE_KEY).catch(() => null);
-  if (!raw) return null;
+  if (!uid || !raw) return null;
   try {
     const parsed = JSON.parse(raw) as Cache;
-    return parsed && typeof parsed.active === 'boolean' ? parsed : null;
+    if (!parsed || parsed.uid !== uid || typeof parsed.active !== 'boolean') return null;
+    return parsed;
   } catch {
     return null;
   }
@@ -75,6 +230,55 @@ async function readCache(): Promise<Cache | null> {
 
 async function writeCache(next: Cache) {
   await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(next)).catch(() => undefined);
+}
+
+async function readStoreOwner() {
+  return (await AsyncStorage.getItem(STORE_OWNER_KEY).catch(() => null)) || '';
+}
+
+async function writeStoreOwner(uid: string) {
+  if (!uid) return;
+  await AsyncStorage.setItem(STORE_OWNER_KEY, uid).catch(() => undefined);
+}
+
+function storeKeys(sub: ActiveSubscription) {
+  const extra = sub as ActiveSubscription & { originalTransactionIdentifierIOS?: string | null };
+  const found = [extra.originalTransactionIdentifierIOS, sub.purchaseToken, sub.purchaseTokenAndroid, sub.transactionId];
+  return [...new Set(found.filter((item): item is string => typeof item === 'string' && item.length > 0).map((item) => `${Platform.OS}:${item}`))];
+}
+
+function planDocId(key: string) {
+  return key.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 700);
+}
+
+/** The store receipt can belong to only one yard login. */
+async function claimStorePlan(keys: string[], uid: string, claim: boolean): Promise<'mine' | 'other' | 'open'> {
+  if (!keys.length || !uid) return 'open';
+  let ownedHere = false;
+  const open: string[] = [];
+  for (const key of keys) {
+    try {
+      const snap = await getDoc(doc(db, 'storePlans', planDocId(key)));
+      const owner = snap.get('ownerId');
+      if (typeof owner === 'string' && owner) {
+        if (owner !== uid) return 'other';
+        ownedHere = true;
+      } else {
+        open.push(key);
+      }
+    } catch {
+      return 'open';
+    }
+  }
+  if (!ownedHere && !claim) return 'open';
+  for (const key of open) {
+    try {
+      await setDoc(doc(db, 'storePlans', planDocId(key)), { ownerId: uid, claimedAt: Date.now() }, { merge: true });
+    } catch {
+      return ownedHere ? 'mine' : 'open';
+    }
+  }
+  return 'mine';
 }
 
 export async function trialFileStart() {
@@ -106,12 +310,6 @@ async function rememberTrialStart(at: number) {
   }
 }
 
-function currentSubscription(subs: ActiveSubscription[]) {
-  return subs
-    .filter((item) => item.isActive && limitFor(item.productId))
-    .sort((a, b) => b.transactionDate - a.transactionDate)[0];
-}
-
 async function holdSmallerPlan(limit: number) {
   try {
     const uid = currentOwnerId();
@@ -122,67 +320,201 @@ async function holdSmallerPlan(limit: number) {
   }
 }
 
-export async function refreshSubscription(): Promise<SubscriptionState> {
+export async function refreshSubscription(claim = false, purchasedProductId = ''): Promise<SubscriptionState> {
+  const uid = currentOwnerId();
   const previous = await readCache();
   try {
-    const subs = await withTimeout((async () => {
+    const active = await withTimeout((async () => {
       await initConnection();
       return getActiveSubscriptions(PLAN_IDS);
     })(), 8000);
-    const current = currentSubscription(subs);
-    if (!current) {
-      const next = { active: false, limit: null, checkedAt: Date.now(), fromStore: true as const };
-      await writeCache({ active: false, limit: null, checkedAt: next.checkedAt });
-      if (previous?.active) await clearLoginSubscription();
+    const found = pickInForce(active);
+    let enriched: ActiveSubscription | undefined = found;
+    try {
+      enriched = await withTimeout(Promise.resolve(attachRenewal(found)), 3000) ?? found;
+    } catch {
+      enriched = found;
+    }
+    const subs = enriched ? active.map((item) => (item === found ? enriched ?? item : item)) : active;
+    if (!uid) {
+      const next = { active: false, limit: null, checkedAt: Date.now(), uid: '', fromStore: true as const };
+      await writeCache({ active: false, limit: null, checkedAt: next.checkedAt, uid: '' });
       return next;
     }
-    const limit = limitFor(current.productId);
-    if (limit) {
+    const current = pickInForce(subs);
+    const known = subs.filter((item) => limitFor(item.productId));
+    const latest = [...known].sort((a, b) => (b.transactionDate || 0) - (a.transactionDate || 0))[0];
+    const forOwner = current || latest;
+    const saved = await readNextPlan(uid);
+    const bought = limitFor(purchasedProductId);
+    const deviceOwner = await readStoreOwner();
+    const applyChoice = async (activeSub: ActiveSubscription | undefined) => {
+      const chosen = decidePlanChange({
+        now: Date.now(),
+        uid,
+        activeLimit: activeSub ? limitFor(activeSub.productId) : null,
+        activeUntil: renewalMoment(activeSub),
+        activeStarted: activeSub?.transactionDate || 0,
+        bought,
+        storeNext: activeSub ? nextProductLimit(activeSub) : null,
+        saved,
+      });
+      const kept = await writeNextPlan(chosen.scheduled);
+      const renewsAt = kept && !kept.applied && kept.until > Date.now() ? kept.until : chosen.renewsAt;
+      return { ...chosen, renewsAt, scheduled: kept };
+    };
+    if (!forOwner) {
+      const chosen = await applyChoice(undefined);
+      if (!chosen.limit) {
+        if (chosen.scheduled && chosen.scheduled.until > Date.now() && previous?.limit) {
+          const next = { active: true, limit: previous.limit, checkedAt: Date.now(), uid, fromStore: true as const, renewsAt: chosen.renewsAt, pendingLimit: waitingLimit(previous.limit, chosen.scheduled) };
+          await writeCache({ active: true, limit: previous.limit, checkedAt: next.checkedAt, uid });
+          return next;
+        }
+        const next = { active: false, limit: null, checkedAt: Date.now(), uid, fromStore: true as const };
+        await writeCache({ active: false, limit: null, checkedAt: next.checkedAt, uid });
+        return next;
+      }
       try {
-        await savePlanLimit(limit);
-        await holdSmallerPlan(limit);
+        await savePlanLimit(chosen.limit);
+        await holdSmallerPlan(chosen.limit);
       } catch {
         // The machine count is checked again on the plan screen.
       }
-      await saveLoginSubscription(periodEnd(current), limit);
+      const until = chosen.scheduled?.endsAt && chosen.scheduled.endsAt > Date.now() ? chosen.scheduled.endsAt : Date.now() + 31 * DAY;
+      await saveLoginSubscription(until, chosen.limit);
+      const next = { active: true, limit: chosen.limit, checkedAt: Date.now(), uid, fromStore: true as const, renewsAt: chosen.renewsAt, pendingLimit: waitingLimit(chosen.limit, chosen.scheduled) };
+      await writeCache({ active: true, limit: chosen.limit, checkedAt: next.checkedAt, uid });
+      return next;
     }
-    await rememberTrialStart(current.transactionDate || Date.now());
-    const next = { active: true, limit, checkedAt: Date.now(), fromStore: true as const };
-    await writeCache({ active: true, limit, checkedAt: next.checkedAt });
+    const owner = await claimStorePlan(storeKeys(forOwner), uid, claim || deviceOwner === uid);
+    if (owner === 'other') {
+      const next = { active: false, limit: null, checkedAt: Date.now(), uid, fromStore: true as const, blocked: true, storeHasPlan: true };
+      await writeCache({ active: false, limit: null, checkedAt: next.checkedAt, uid });
+      return next;
+    }
+    if (owner !== 'mine' && !claim && deviceOwner !== uid) {
+      const next = { active: false, limit: null, checkedAt: Date.now(), uid, fromStore: true as const, storeHasPlan: true };
+      await writeCache({ active: false, limit: null, checkedAt: next.checkedAt, uid });
+      return next;
+    }
+    await writeStoreOwner(uid);
+    const chosen = await applyChoice(current);
+    const limit = chosen.limit;
+    if (!limit) {
+      if (chosen.scheduled && chosen.scheduled.until > Date.now() && previous?.limit) {
+        const next = { active: true, limit: previous.limit, checkedAt: Date.now(), uid, fromStore: true as const, renewsAt: chosen.renewsAt, pendingLimit: waitingLimit(previous.limit, chosen.scheduled) };
+        await writeCache({ active: true, limit: previous.limit, checkedAt: next.checkedAt, uid });
+        return next;
+      }
+      const expired = known.length > 0 && known.every((item) => {
+        const exp = expiresAt(item);
+        return exp > 0 && exp <= Date.now();
+      });
+      if (expired) {
+        await savePlanLimit(null);
+        await clearLoginSubscription();
+      }
+      const next = { active: false, limit: null, checkedAt: Date.now(), uid, fromStore: true as const };
+      await writeCache({ active: false, limit: null, checkedAt: next.checkedAt, uid });
+      return next;
+    }
+    try {
+      await savePlanLimit(limit);
+      await holdSmallerPlan(limit);
+    } catch {
+      // The machine count is checked again on the plan screen.
+    }
+    const storeUntil = current && expiresAt(current) > Date.now() ? expiresAt(current) : 0;
+    const appliedUntil = chosen.scheduled?.applied && chosen.scheduled.endsAt > Date.now() ? chosen.scheduled.endsAt : 0;
+    const until = Math.max(storeUntil, appliedUntil) || Date.now() + 31 * DAY;
+    await saveLoginSubscription(until, limit);
+    await rememberTrialStart(forOwner.transactionDate || Date.now());
+    const next = { active: true, limit, checkedAt: Date.now(), uid, fromStore: true as const, renewsAt: chosen.renewsAt, pendingLimit: waitingLimit(limit, chosen.scheduled) };
+    await writeCache({ active: true, limit, checkedAt: next.checkedAt, uid });
     return next;
   } catch {
-    if (previous) return { ...previous, fromStore: false };
-    return { active: false, limit: null, checkedAt: 0, fromStore: false };
+    if (uid && purchasedProductId) {
+      const bought = limitFor(purchasedProductId);
+      const currentLimit = isPlanSize(previous?.limit) ? previous.limit : await loadPlanLimit().catch(() => null);
+      if (bought && currentLimit && bought < currentLimit) {
+        const saved = await readNextPlan(uid).catch(() => null);
+        const until = saved?.until && saved.until > Date.now() ? saved.until : 0;
+        await writeNextPlan({ uid, limit: bought, until, applied: false, endsAt: 0 });
+      }
+    }
+    if (previous?.uid === uid) {
+      const pending = limitFor(purchasedProductId);
+      const currentLimit = isPlanSize(previous.limit) ? previous.limit : null;
+      return { ...previous, fromStore: false, pendingLimit: pending && currentLimit && pending < currentLimit ? pending : null };
+    }
+    return { active: false, limit: null, checkedAt: 0, uid: uid || '', fromStore: false };
   }
+}
+
+async function phoneOffline() {
+  const state = await Promise.race([
+    NetInfo.fetch().catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 700)),
+  ]);
+  if (!state || state.isConnected === false || state.isInternetReachable === false) return true;
+  return false;
+}
+
+async function cachedPlanAllows(uid: string) {
+  const cached = await readCache();
+  if (cached?.uid === uid && cached.active) return true;
+  return loginPlanAllows(await cachedLoginPlan());
 }
 
 export async function subscriptionAllowsNewRental() {
-  const cached = await readCache();
-  if (cached?.active) {
-    void refreshSubscription();
-    return true;
-  }
-  const local = await cachedLoginPlan();
-  if (loginPlanAllows(local)) {
-    void refreshSubscription();
-    void readLoginPlan();
-    return true;
+  if (await phoneOffline()) return cachedPlanAllows(currentOwnerId());
+  try {
+    const fresh = await withTimeout(refreshSubscription(false), 4000);
+    if (fresh.active) return true;
+    if (fresh.blocked) return loginPlanAllows(await readLoginPlan());
+  } catch {
+    return cachedPlanAllows(uid);
   }
   const login = await readLoginPlan();
-  if (loginPlanAllows(login)) {
-    void refreshSubscription();
-    return true;
-  }
-  const fresh = await refreshSubscription();
-  return fresh.active;
+  return loginPlanAllows(login);
 }
 
-async function offerToken(productId: string) {
+async function offerToken(productId: string, preferTrial: boolean) {
   const products = await fetchProducts({ skus: [productId], type: 'subs' });
   const product = (products || []).find((item) => item.id === productId) as ProductSubscription | undefined;
   const offers = product && 'subscriptionOffers' in product ? product.subscriptionOffers || [] : [];
   const trial = offers.find((offer) => offer.paymentMode === 'free-trial' && offer.offerTokenAndroid);
-  return trial?.offerTokenAndroid || offers.find((offer) => offer.offerTokenAndroid)?.offerTokenAndroid || '';
+  const paid = offers.find((offer) => offer.paymentMode !== 'free-trial' && offer.offerTokenAndroid);
+  if (preferTrial && trial?.offerTokenAndroid) return trial.offerTokenAndroid;
+  return paid?.offerTokenAndroid || trial?.offerTokenAndroid || '';
+}
+
+async function currentAndroidPlan() {
+  const active = await getActiveSubscriptions(PLAN_IDS);
+  const current = pickInForce(active);
+  const limit = current ? limitFor(current.productId) : null;
+  if (!current || !limit) return null;
+  return { productId: current.productId, limit, token: current.purchaseTokenAndroid || current.purchaseToken || '' };
+}
+
+async function currentStoreLimit() {
+  const active = await getActiveSubscriptions(PLAN_IDS);
+  const current = pickInForce(active);
+  return current ? limitFor(current.productId) : null;
+}
+
+/** Clear receipts already on the phone so the next tap can open a new billing sheet. */
+async function finishPendingPlans() {
+  try {
+    const purchases = await getAvailablePurchases({ alsoPublishToEventListenerIOS: false, onlyIncludeActiveItemsIOS: false });
+    for (const purchase of purchases) {
+      if (!PLAN_IDS.includes(purchase.productId)) continue;
+      await finishTransaction({ purchase, isConsumable: false }).catch(() => undefined);
+    }
+  } catch {
+    // A receipt that cannot be cleared is ignored unless its date is from this tap.
+  }
 }
 
 export function purchasePlan(limit: 5 | 10 | 30) {
@@ -190,6 +522,8 @@ export function purchasePlan(limit: 5 | 10 | 30) {
   if (!productId) return Promise.reject(new Error('That plan is not available.'));
   return new Promise<void>((resolve, reject) => {
     let settled = false;
+    let updated = { remove() {} };
+    let failed = { remove() {} };
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
@@ -198,20 +532,64 @@ export function purchasePlan(limit: 5 | 10 | 30) {
       if (error) reject(error);
       else resolve();
     };
-    const updated = purchaseUpdatedListener((purchase) => {
-      if (purchase.productId !== productId) return;
-      void finishTransaction({ purchase, isConsumable: false })
-        .then(() => refreshSubscription())
-        .then((state) => finish(state.active ? undefined : new Error('The store did not activate this plan.')))
-        .catch((error: unknown) => finish(error instanceof Error ? error : new Error('The subscription could not be saved.')));
-    });
-    const failed = purchaseErrorListener((error) => {
-      finish(new Error(isUserCancelledError(error) ? 'The purchase was canceled.' : error.message || 'The purchase did not finish.'));
-    });
     void (async () => {
+      let before: PlanSize | null = null;
+      const outcomeError = (state: SubscriptionState, storeConfirmedProduct: boolean) => {
+        if (state.blocked) return new Error('This store account already pays for a different login.');
+        const accepted = storeAcceptedChange({
+          requested: limit,
+          before,
+          after: isPlanSize(state.limit) ? state.limit : null,
+          renewsAt: state.renewsAt || 0,
+          now: Date.now(),
+          storeConfirmedProduct,
+        });
+        if (accepted) return undefined;
+        if (before != null && limit > before) {
+          return new Error('The store did not switch to the higher plan. Confirm the billing sheet. This login stays on the current plan until the store switches it.');
+        }
+        return new Error('The store did not activate this plan.');
+      };
+      const readOutcome = async (storeConfirmedProduct: boolean) => {
+        const claimId = storeConfirmedProduct && before != null && limit < before ? productId : '';
+        let state = await refreshSubscription(true, claimId);
+        for (let attempt = 0; attempt < 3 && outcomeError(state, storeConfirmedProduct); attempt += 1) {
+          await new Promise((resolveWait) => setTimeout(resolveWait, 700));
+          state = await refreshSubscription(true, claimId);
+        }
+        return state;
+      };
       try {
         await withTimeout(initConnection(), 8000);
-        const token = await withTimeout(offerToken(productId), 8000);
+        if (await storePaysForOtherLogin()) {
+          finish(new Error('This store account already pays for a different login.'));
+          return;
+        }
+        await withTimeout(finishPendingPlans(), 8000);
+        before = await withTimeout(currentStoreLimit(), 8000);
+        const started = Date.now();
+        updated = purchaseUpdatedListener((purchase) => {
+          if (purchase.productId !== productId) return;
+          const when = asMillis(Number(purchase.transactionDate || 0));
+          if (when > 0 && when < started - 2000) {
+            void finishTransaction({ purchase, isConsumable: false }).catch(() => undefined);
+            return;
+          }
+          void finishTransaction({ purchase, isConsumable: false })
+            .then(() => readOutcome(true))
+            .then((state) => finish(outcomeError(state, true)))
+            .catch((error: unknown) => finish(error instanceof Error ? error : new Error('The subscription could not be saved.')));
+        });
+        failed = purchaseErrorListener((error) => {
+          finish(new Error(isUserCancelledError(error) ? 'The purchase was canceled.' : error.message || 'The purchase did not finish.'));
+        });
+        const current = Platform.OS === 'android' ? await withTimeout(currentAndroidPlan(), 8000) : null;
+        const changing = Boolean(current && current.productId !== productId);
+        if (changing && !current?.token) {
+          finish(new Error('The current plan could not be found to change it.'));
+          return;
+        }
+        const token = await withTimeout(offerToken(productId, !current), 8000);
         if (Platform.OS === 'android' && !token) {
           finish(new Error('This plan is not in Google Play yet. It has to be added there, with the 14-day free trial, before it can be purchased.'));
           return;
@@ -223,9 +601,18 @@ export function purchasePlan(limit: 5 | 10 | 30) {
             google: {
               skus: [productId],
               subscriptionOffers: token ? [{ sku: productId, offerToken: token }] : undefined,
+              purchaseToken: changing && current ? current.token : undefined,
+              subscriptionProductReplacementParams: changing && current ? {
+                oldProductId: current.productId,
+                replacementMode: limit < current.limit ? 'deferred' : 'charge-prorated-price',
+              } : undefined,
             },
           },
         });
+        if (settled) return;
+        const downgrading = before != null && limit < before;
+        const state = await readOutcome(downgrading);
+        finish(outcomeError(state, downgrading));
       } catch (error) {
         finish(error instanceof Error ? error : new Error('The store could not open this plan. The plan has to be set up in the app store before it can be purchased.'));
       }
@@ -244,7 +631,8 @@ export async function restorePlan() {
     if (loginPlanAllows(login)) return;
     throw new Error('The store did not answer.');
   }
-  const next = await refreshSubscription();
+  const next = await refreshSubscription(true);
+  if (next.blocked) throw new Error('This store account already pays for a different login.');
   if (next.active) return;
   const login = await readLoginPlan();
   if (loginPlanAllows(login)) return;

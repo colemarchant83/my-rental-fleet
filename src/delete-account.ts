@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { deleteUser } from 'firebase/auth';
-import { collection, deleteDoc, getDocs, query, where } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, getDocs, query, serverTimestamp, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { deleteVehicleRecord, loadCachedVehicles } from './fleet-store';
 import { deleteMaintenance, loadMaintenance } from './maintenance-store';
@@ -40,6 +40,10 @@ export async function deleteAccount() {
   }
 
   const uid = user.uid;
+  await addDoc(collection(db, 'accountDeletions'), {
+    email: (user.email || '').trim().toLowerCase(),
+    deletedAt: serverTimestamp(),
+  }).catch(() => undefined);
   const cached = await loadCachedVehicles();
   const vehicles = await getDocs(query(collection(db, 'vehicles'), where('ownerId', '==', uid)));
   const ids = new Set<string>();

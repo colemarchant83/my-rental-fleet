@@ -101,7 +101,7 @@ export function SignInScreen() {
         />
       )}
       {mode === 'in' ? (
-        <Pressable onPress={() => go('reset')} disabled={busy} hitSlop={8}>
+        <Pressable onPress={() => go('reset')} disabled={busy} style={styles.linkHit}>
           <Text style={styles.forgot}>Forgot password</Text>
         </Pressable>
       ) : null}
@@ -115,11 +115,11 @@ export function SignInScreen() {
         )}
       </Pressable>
       {mode === 'reset' ? (
-        <Pressable onPress={() => go('in')} hitSlop={8}>
+        <Pressable onPress={() => go('in')} style={styles.linkHit}>
           <Text style={styles.switch}>Back to sign in</Text>
         </Pressable>
       ) : (
-        <Pressable onPress={() => go(mode === 'up' ? 'in' : 'up')} hitSlop={8}>
+        <Pressable onPress={() => go(mode === 'up' ? 'in' : 'up')} style={styles.linkHit}>
           <Text style={styles.switch}>{mode === 'up' ? 'I already have an account' : 'Create an account'}</Text>
         </Pressable>
       )}
@@ -129,14 +129,14 @@ export function SignInScreen() {
           const body = account ? `Account: ${account}\n\n` : '';
           void Linking.openURL(`mailto:support@my-rental-fleet.com?subject=${encodeURIComponent('My Rental Fleet support')}&body=${encodeURIComponent(body)}`);
         }}
-        hitSlop={8}
+        style={styles.linkHit}
       >
         <Text style={styles.switch}>Support</Text>
       </Pressable>
-      <Pressable onPress={() => void Linking.openURL('https://my-rental-fleet.web.app/privacy')} hitSlop={8}>
+      <Pressable onPress={() => void Linking.openURL('https://my-rental-fleet.web.app/privacy')} style={styles.linkHit}>
         <Text style={styles.switch}>Privacy</Text>
       </Pressable>
-      <Pressable onPress={() => void Linking.openURL('https://my-rental-fleet.web.app/terms')} hitSlop={8}>
+      <Pressable onPress={() => void Linking.openURL('https://my-rental-fleet.web.app/terms')} style={styles.linkHit}>
         <Text style={styles.switch}>Terms</Text>
       </Pressable>
       <Text style={styles.agree}>
@@ -215,7 +215,7 @@ export function VerifyEmailScreen({ onVerified }: { onVerified: () => void }) {
       <Pressable style={styles.ghost} disabled={busy !== ''} onPress={() => void resend()}>
         {busy === 'send' ? <ActivityIndicator color={theme.text} /> : <Text style={styles.ghostText}>Send the email again</Text>}
       </Pressable>
-      <Pressable onPress={() => void signOutAccount()} hitSlop={8}>
+      <Pressable onPress={() => void signOutAccount()} style={styles.linkHit}>
         <Text style={styles.switch}>Use a different email</Text>
       </Pressable>
     </View>
@@ -229,12 +229,13 @@ const styles = StyleSheet.create({
   offlineNote: { color: theme.text, fontSize: 16, lineHeight: 22, fontWeight: '900', marginTop: -6, marginBottom: 16 },
   body: { color: theme.text, fontSize: 16, lineHeight: 22, marginBottom: 16 },
   input: { backgroundColor: theme.card, borderRadius: 14, borderWidth: 1, borderColor: theme.line, paddingHorizontal: 14, paddingVertical: 14, fontSize: 16, color: theme.text, marginBottom: 10 },
-  forgot: { color: theme.accent, fontWeight: '800', fontSize: 16, marginBottom: 8 },
+  forgot: { color: theme.accent, fontWeight: '800', fontSize: 16 },
   button: { backgroundColor: theme.action, borderRadius: 16, minHeight: 54, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
   buttonText: { color: theme.ink, fontWeight: '800', fontSize: 17 },
   ghost: { borderRadius: 16, minHeight: 54, alignItems: 'center', justifyContent: 'center', marginTop: 10, borderWidth: 1, borderColor: theme.line, backgroundColor: theme.card },
   ghostText: { color: theme.text, fontWeight: '800', fontSize: 17 },
-  switch: { color: theme.accent, fontWeight: '800', fontSize: 16, marginTop: 18 },
+  switch: { color: theme.accent, fontWeight: '800', fontSize: 16 },
+  linkHit: { alignSelf: 'flex-start', marginTop: 12, paddingVertical: 6 },
   agree: { color: theme.muted, fontSize: 13, lineHeight: 18, marginTop: 16, textAlign: 'center' },
   agreeLink: { color: theme.accent, fontWeight: '700' },
   error: { color: theme.danger, marginBottom: 8, lineHeight: 20 },

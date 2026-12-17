@@ -6,7 +6,11 @@
   "build": {
     "production": {
       "distribution": "store",
-      "autoIncrement": true
+      "autoIncrement": true,
+      "android": {
+        "credentialsSource": "local",
+        "buildType": "app-bundle"
+      }
     },
     "android-apk": {
       "distribution": "internal",

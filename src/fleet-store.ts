@@ -253,7 +253,7 @@ export async function stampSide(side: InspectionSide): Promise<InspectionSide> {
     const current = side.spots[spot.id] ?? { status: '' as const, note: '', photos: [] };
     spots[spot.id] = { ...current, notedAt: current.note.trim() ? current.notedAt || savedAt : undefined };
   }
-  return { ...side, savedAt, serverSavedAt, notesAt: side.notes.trim() ? side.notesAt || savedAt : undefined, spots };
+  return { ...side, date: todayIso(), savedAt, serverSavedAt, notesAt: side.notes.trim() ? side.notesAt || savedAt : undefined, spots };
 }
 
 export function formatDay(iso?: string) {
@@ -438,6 +438,7 @@ async function prunePhoneRentals(rentals: LocalRental[]) {
 
 function rentalFingerprint(rental: LocalRental) {
   const photos = (side?: InspectionSide) => (side ? SPOTS.map((spot) => side.spots[spot.id]?.photos?.length || 0).join(',') : '');
+  const video = (side?: InspectionSide) => side?.videoUrl || '';
   return [
     rental.localId,
     rental.remoteId || '',
@@ -449,6 +450,8 @@ function rentalFingerprint(rental: LocalRental) {
     rental.checkin?.date || '',
     photos(rental.checkout),
     photos(rental.checkin),
+    video(rental.checkout),
+    video(rental.checkin),
   ].join('|');
 }
 
@@ -1123,6 +1126,34 @@ async function savedReturnFor(remoteId: string): Promise<LocalRental | undefined
   return rentalIsReturned(card) ? card : undefined;
 }
 
+async function serverRental(remoteId?: string) {
+  if (!remoteId) return undefined;
+  try {
+    const snap = await orTimeout(getDoc(doc(db, 'rentals', remoteId)), 8000);
+    if (!snap.exists()) return undefined;
+    return rentalFromDoc(snap.id, snap.data() as Record<string, unknown>);
+  } catch {
+    return undefined;
+  }
+}
+
+function videoFromServer(side: InspectionSide, stored?: InspectionSide): InspectionSide {
+  if (side.videoUrl || !stored?.videoUrl) return side;
+  return {
+    ...side,
+    videoUrl: stored.videoUrl,
+    videoAddedAt: side.videoAddedAt || stored.videoAddedAt,
+    videoServerAddedAt: side.videoServerAddedAt || stored.videoServerAddedAt,
+    videoSha256: side.videoSha256 || stored.videoSha256,
+  };
+}
+
+/** Keep a stored video link on a phone that does not have the file. A phone that still has its own file must not take the link, or that file would be treated as finished. */
+function adoptServerVideo(side: InspectionSide, stored?: InspectionSide): InspectionSide {
+  if (isStoredFile(side.videoUri) && !side.videoUrl && !side.videoOverLimit) return side;
+  return videoFromServer(side, stored);
+}
+
 /** Put the rental card where the other phones can see it, before the photos and video upload. */
 async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
   if (!(await knownOnline())) return rental;
@@ -1138,7 +1169,16 @@ async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
       return latest;
     }
   }
-  const payload = rentalCardPayload(latest);
+  const stored = await serverRental(latest.remoteId);
+  const adopted: LocalRental = stored
+    ? { ...latest, checkout: adoptServerVideo(latest.checkout, stored.checkout), checkin: latest.checkin ? adoptServerVideo(latest.checkin, stored.checkin) : latest.checkin }
+    : latest;
+  const sending: LocalRental = {
+    ...adopted,
+    checkout: videoFromServer(adopted.checkout, stored?.checkout),
+    checkin: adopted.checkin ? videoFromServer(adopted.checkin, stored?.checkin) : adopted.checkin,
+  };
+  const payload = rentalCardPayload(sending);
   try {
     let remoteId = latest.remoteId;
     const serverReceivedAt = latest.serverReceivedAt;
@@ -1156,8 +1196,8 @@ async function shareRentalCard(rental: LocalRental): Promise<LocalRental> {
     }
     const rentals = await loadRentals();
     const saved = rentals.find((item) => item.localId === latest.localId);
-    await saveRentals(rentals.map((item) => (item.localId === latest.localId ? { ...item, remoteId, serverReceivedAt, sync: item.sync === 'synced' ? item.sync : 'pending' as const } : item)));
-    return { ...(saved ?? latest), remoteId, serverReceivedAt };
+    await saveRentals(rentals.map((item) => (item.localId === latest.localId ? { ...item, ...adopted, remoteId, serverReceivedAt, sync: item.sync === 'synced' ? item.sync : 'pending' as const } : item)));
+    return { ...(saved ?? adopted), remoteId, serverReceivedAt };
   } catch {
     return latest;
   }
@@ -1207,10 +1247,16 @@ async function pushRental(passed: LocalRental) {
     });
   }
   const status = beforeWrite?.checkin || checkin || beforeWrite?.status === 'closed' || rental.status === 'closed' ? 'closed' : rental.status;
-  const payload = rentalCardPayload({ ...rental, status, checkout, checkin });
-
   let remoteId = rental.remoteId ?? beforeWrite?.remoteId;
   let serverReceivedAt = rental.serverReceivedAt ?? beforeWrite?.serverReceivedAt;
+  const stored = await serverRental(remoteId);
+  const payload = rentalCardPayload({
+    ...rental,
+    status,
+    checkout: videoFromServer(checkout, stored?.checkout),
+    checkin: checkin ? videoFromServer(checkin, stored?.checkin) : checkin,
+  });
+
   if (!remoteId) {
     const created = await addDoc(collection(db, 'rentals'), { ...payload, ownerId: currentOwnerId(), createdAt: serverTimestamp(), serverReceivedAt: serverTimestamp() });
     remoteId = created.id;
@@ -1792,6 +1838,14 @@ export async function fetchOpenRentals() {
   }
 }
 
+/** Read the server cards first, then send anything this phone still owes. */
+export async function refreshFromServer() {
+  const remote = await fetchOpenRentals();
+  if (remote) await reconcilePhoneRentals(remote);
+  emit();
+  await syncAll();
+}
+
 const historyCursor = new Map<string, QueryDocumentSnapshot>();
 const historyDone = new Map<string, boolean>();
 const historyExtended = new Map<string, boolean>();
@@ -1911,7 +1965,15 @@ export async function deleteVehicleRecord(vehicleId: string) {
 
 export async function fetchRentalByLocalId(localId: string) {
   const uid = currentOwnerId();
-  const snap = await orTimeout(getDocs(query(collection(db, 'rentals'), where('ownerId', '==', uid), where('localId', '==', localId))));
-  const first = snap.docs.find((item) => !item.get('ownerId') || item.get('ownerId') === uid);
-  return first ? rentalFromDoc(first.id, first.data() as Record<string, unknown>) : undefined;
+  const rentalsQuery = query(collection(db, 'rentals'), where('ownerId', '==', uid), where('localId', '==', localId));
+  const read = async (fromServer: boolean) => {
+    const snap = await orTimeout(fromServer ? getDocsFromServer(rentalsQuery) : getDocs(rentalsQuery));
+    const first = snap.docs.find((item) => !item.get('ownerId') || item.get('ownerId') === uid);
+    return first ? rentalFromDoc(first.id, first.data() as Record<string, unknown>) : undefined;
+  };
+  try {
+    return await read(true);
+  } catch {
+    return read(false);
+  }
 }

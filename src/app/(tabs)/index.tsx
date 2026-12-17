@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { Image } from 'expo-image';
@@ -11,7 +11,7 @@ import { useDisplayUri, warmDisplayUri } from '../../media';
 import { theme } from '../../theme';
 import { clearReturnedCheckinDrafts, unsavedVehicleIds } from '../../unsaved';
 import { newRentalBlockNote, subscriptionAllowsNewRental, SUBSCRIBE_NOTE } from '../../billing';
-import { clearPlanHold, watchPlanAccount } from '../../plan';
+import { clearPlanHold, fleetOverPlan, watchPlanAccount } from '../../plan';
 import VehicleDetail from '../vehicle';
 
 type Vehicle = CachedVehicle;
@@ -33,6 +33,7 @@ export default function VehicleListScreen() {
   const [unsavedIds, setUnsavedIds] = useState<string[]>([]);
   const [planLimit, setPlanLimit] = useState<number | null>(null);
   const [planHold, setPlanHold] = useState(false);
+  const startingCheckout = useRef(false);
   useFocusEffect(useCallback(() => setVisit((value) => value + 1), []));
   useEffect(() => {
     let live = true;
@@ -230,13 +231,31 @@ export default function VehicleListScreen() {
       void openRentalFor(vehicle.id).then((rental) => go(!!rental));
     };
     if (mode === 'checkout') {
+      if (startingCheckout.current) return;
+      startingCheckout.current = true;
+      const release = () => {
+        startingCheckout.current = false;
+      };
+      const open = () => {
+        start();
+        setTimeout(release, 1500);
+      };
       void subscriptionAllowsNewRental().then(async (allowed) => {
         if (!allowed) {
           setReturnNote(await newRentalBlockNote());
+          release();
           return;
         }
-        start();
-      }, () => setReturnNote(SUBSCRIBE_NOTE));
+        if (await fleetOverPlan()) {
+          setReturnNote('Your smaller plan started before the extra machines were deleted. New rentals are stopped. You can still open old cards, save any you need, and check in a machine that is already out. Delete the extra machines or upgrade to a larger plan to start new rentals again. Deleting erases that machine\'s cards, photos, and video.');
+          release();
+          return;
+        }
+        open();
+      }, () => {
+        setReturnNote(SUBSCRIBE_NOTE);
+        release();
+      });
       return;
     }
     start();

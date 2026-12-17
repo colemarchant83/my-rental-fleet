@@ -4,7 +4,7 @@ export { PLANS, SUBSCRIBE_NOTE } from './billing-plans';
 export { newRentalBlockNote } from './billing-account';
 
 export async function refreshSubscription() {
-  return { active: false, limit: null as number | null };
+  return { active: false, limit: null as number | null, renewsAt: 0, pendingLimit: null as number | null };
 }
 
 export async function subscriptionAllowsNewRental() {
@@ -17,6 +17,14 @@ export async function subscriptionAllowsNewRental() {
 export async function purchasePlan(_limit: 5 | 10 | 30) {
   const { SUBSCRIBE_NOTE } = await import('./billing-plans');
   throw new Error(SUBSCRIBE_NOTE);
+}
+
+export async function storeIsBilling() {
+  return false;
+}
+
+export async function storePaysForOtherLogin() {
+  return false;
 }
 
 export async function restorePlan() {

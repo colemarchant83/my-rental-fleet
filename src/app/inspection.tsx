@@ -37,6 +37,7 @@ export default function InspectionScreen() {
   openRef.current = openId;
   const skipDraft = useRef(true);
   const saveTries = useRef(0);
+  const savingHere = useRef(false);
 
   useEffect(() => {
     if (!vehicleId) {
@@ -75,10 +76,10 @@ export default function InspectionScreen() {
         sawOpen = true;
         return;
       }
-      if (!sawOpen) return;
+      if (!sawOpen || savingHere.current) return;
       skipDraft.current = true;
       await removeInspectionDraft(draftKey(vehicleId, 'checkin'));
-      if (live) goBack(router);
+      if (live && !savingHere.current) goBack(router);
     };
     void check();
     const unsub = subscribeFleet(() => { void check(); });
@@ -162,6 +163,7 @@ export default function InspectionScreen() {
     }
     const currentSide = sideRef.current;
     setSaving(true);
+    savingHere.current = true;
     setError('');
     try {
       const openCard = (localId: string) => {
@@ -179,6 +181,7 @@ export default function InspectionScreen() {
       if (!localId) {
         saveTries.current += 1;
         setError(`This return is still on this screen. Nothing was erased, and the machine is still out. This phone could not find the open rental card. Tap Save & mark returned again. Try ${saveTries.current}.`);
+        savingHere.current = false;
         setSaving(false);
         return;
       }
@@ -188,6 +191,7 @@ export default function InspectionScreen() {
       openCard(localId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save');
+      savingHere.current = false;
       setSaving(false);
     }
   };

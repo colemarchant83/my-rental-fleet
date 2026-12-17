@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Platform, Text } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { useRouter } from 'expo-router';
-import { syncAll } from '../fleet-store';
+import { refreshFromServer } from '../fleet-store';
 import { theme } from '../theme';
 
 function useOnline() {
@@ -92,7 +92,7 @@ export function RefreshButton() {
           setLabel('Refreshing...');
         }, 320);
         const started = Date.now();
-        void syncAll().finally(() => {
+        void refreshFromServer().finally(() => {
           const wait = Math.max(0, 700 - (Date.now() - started));
           setTimeout(() => setLabel('Refresh'), wait);
         });

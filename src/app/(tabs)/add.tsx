@@ -18,7 +18,7 @@ import { useDisplayUri } from '../../media';
 import { WebVinScanner, extractVin } from '../../components/vin-scanner';
 import { theme } from '../../theme';
 import { loadPlanLimit } from '../../plan';
-import { newRentalBlockNote, subscriptionAllowsNewRental } from '../../billing';
+import { subscriptionAllowsNewRental } from '../../billing';
 
 function PageBar({ onBack }: { onBack?: () => void }) {
   return (
@@ -74,6 +74,7 @@ export default function AddScreen() {
   const [saving, setSaving] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
+  const [planFull, setPlanFull] = useState(false);
   const [warnId, setWarnId] = useState('');
   const [confirmId, setConfirmId] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -102,6 +103,7 @@ export default function AddScreen() {
       setVin('');
       setPhotoUri('');
       setError('');
+      setPlanFull(false);
     };
   }, [loadVehicles]));
 
@@ -112,6 +114,7 @@ export default function AddScreen() {
     setVin('');
     setPhotoUri('');
     setError('');
+    setPlanFull(false);
   };
 
   const useVin = async (found: string) => {
@@ -148,10 +151,11 @@ export default function AddScreen() {
     }
     setSaving(true);
     setError('');
+    setPlanFull(false);
     try {
       const allowed = await subscriptionAllowsNewRental().catch(() => false);
       if (!allowed) {
-        setError(await newRentalBlockNote());
+        router.push('/plan');
         return;
       }
       const limit = await loadPlanLimit();
@@ -166,6 +170,7 @@ export default function AddScreen() {
           // Use the machines already on this phone when the server cannot be reached.
         }
         if (count >= limit) {
+          setPlanFull(true);
           setError(`This plan is full at ${limit} machines. Move to a larger plan before adding another. You can also delete one if you want to stay on this plan. Deleting erases that machine's rental cards, photos, and video.`);
           return;
         }
@@ -425,6 +430,11 @@ export default function AddScreen() {
         ) : null}
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        {planFull ? (
+          <Pressable style={styles.choice} onPress={() => router.push('/plan')}>
+            <Text style={styles.choiceText}>See plans</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
       </View>
       )}
