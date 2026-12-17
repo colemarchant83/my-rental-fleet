@@ -16,7 +16,7 @@ import {
   type ActiveSubscription,
   type ProductSubscription,
 } from 'expo-iap';
-import { subscriptionStatusIOS } from 'expo-iap/build/modules/ios';
+import { getPendingTransactionsIOS, subscriptionStatusIOS } from 'expo-iap/build/modules/ios';
 import { auth, db } from './firebase';
 import { currentOwnerId } from './account';
 import { PLANS } from './billing-plans';
@@ -511,16 +511,23 @@ async function currentStoreLimit() {
   return current ? limitFor(current.productId) : null;
 }
 
-/** Clear receipts already on the phone so the next tap can open a new billing sheet. */
-async function finishPendingPlans() {
-  try {
-    const purchases = await getAvailablePurchases({ alsoPublishToEventListenerIOS: false, onlyIncludeActiveItemsIOS: false });
-    for (const purchase of purchases) {
+/** Finish a plan the store has purchased but not finished. A scheduled change is left alone. */
+async function confirmPurchasedPlans() {
+  await initConnection();
+  if (Platform.OS === 'ios') {
+    const pending = await getPendingTransactionsIOS();
+    for (const purchase of pending) {
       if (!PLAN_IDS.includes(purchase.productId)) continue;
-      await finishTransaction({ purchase, isConsumable: false }).catch(() => undefined);
+      if (purchase.purchaseState && purchase.purchaseState !== 'purchased') continue;
+      await finishTransaction({ purchase, isConsumable: false });
     }
-  } catch {
-    // A receipt that cannot be cleared is ignored unless its date is from this tap.
+    return;
+  }
+  const purchases = await getAvailablePurchases({ alsoPublishToEventListenerIOS: false, onlyIncludeActiveItemsIOS: false });
+  for (const purchase of purchases) {
+    if (!PLAN_IDS.includes(purchase.productId)) continue;
+    if (purchase.purchaseState !== 'purchased' || !('isAcknowledgedAndroid' in purchase) || purchase.isAcknowledgedAndroid !== false) continue;
+    await finishTransaction({ purchase, isConsumable: false });
   }
 }
 
@@ -569,7 +576,12 @@ export function purchasePlan(limit: 5 | 10 | 30) {
       try {
         const billingCode = await ensureBillingCode();
         await withTimeout(initConnection(), 8000);
-        await withTimeout(finishPendingPlans(), 8000).catch(() => undefined);
+        try {
+          await withTimeout(confirmPurchasedPlans(), 8000);
+        } catch {
+          finish(new Error('A purchase is still finishing. It has to finish before another plan can be bought.'));
+          return;
+        }
         before = await withTimeout(currentStoreLimit(), 8000).catch(() => null);
         const started = Date.now();
         updated = purchaseUpdatedListener((purchase) => {
@@ -672,14 +684,7 @@ export function watchStorePlan() {
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 700)),
       ]);
       if (state?.isConnected === false) return;
-      await initConnection();
-      const purchases = await getAvailablePurchases({ alsoPublishToEventListenerIOS: false, onlyIncludeActiveItemsIOS: false });
-      for (const purchase of purchases) {
-        if (!PLAN_IDS.includes(purchase.productId)) continue;
-        const waiting = Platform.OS === 'android' && 'isAcknowledgedAndroid' in purchase && purchase.isAcknowledgedAndroid === false && purchase.purchaseState === 'purchased';
-        if (!waiting) continue;
-        await finishTransaction({ purchase, isConsumable: false }).catch(() => undefined);
-      }
+      await confirmPurchasedPlans();
       await refreshSubscription(false);
     })().catch(() => undefined).finally(() => {
       checking = false;
@@ -687,8 +692,8 @@ export function watchStorePlan() {
   };
   const updated = purchaseUpdatedListener((purchase) => {
     if (!PLAN_IDS.includes(purchase.productId) || !auth.currentUser) return;
-    const waiting = Platform.OS !== 'android' || !('isAcknowledgedAndroid' in purchase) || purchase.isAcknowledgedAndroid !== true;
-    if (!waiting) return;
+    if (purchase.purchaseState && purchase.purchaseState !== 'purchased') return;
+    if (Platform.OS === 'android' && 'isAcknowledgedAndroid' in purchase && purchase.isAcknowledgedAndroid === true) return;
     void finishTransaction({ purchase, isConsumable: false })
       .then(() => refreshSubscription(false))
       .catch(() => undefined);

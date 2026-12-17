@@ -28,7 +28,11 @@ export default function PlanScreen() {
       if (timer) clearTimeout(timer);
       void refreshSubscription().then((state) => {
         const waiting = state.pendingLimit && state.limit && state.pendingLimit < state.limit ? state.pendingLimit : null;
-        setPendingLimit(waiting);
+        setPendingLimit((currentPending) => {
+          if (waiting) return waiting;
+          if (state.limit && currentPending && currentPending < state.limit) return currentPending;
+          return null;
+        });
         if (!state.renewsAt || state.renewsAt <= Date.now()) return;
         const delay = Math.min(state.renewsAt - Date.now() + 1500, 60 * 60 * 1000);
         timer = setTimeout(look, delay);
@@ -76,6 +80,7 @@ export default function PlanScreen() {
       }
       await purchasePlan(size);
       setUsedTrial(true);
+      if (limit != null && size < limit) setPendingLimit(size);
       if (!(limit != null && size < limit)) {
         setSaved(already
           ? 'The store confirmed the change. The current plan above is the one this login will use. This does not start another free trial.'
