@@ -33,6 +33,10 @@ export async function restorePlan() {
   throw new Error(SUBSCRIBE_NOTE);
 }
 
+export function watchStorePlan() {
+  return () => undefined;
+}
+
 /** Unknown or active keeps the files. Only a store answer of not active can delete them. */
 export async function trialFilesShouldBeDeleted() {
   return false;

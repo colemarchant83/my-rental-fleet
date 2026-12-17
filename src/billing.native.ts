@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { collection, deleteField, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
-import { Platform } from 'react-native';
+import { Platform, AppState } from 'react-native';
 import {
   fetchProducts,
   finishTransaction,
@@ -17,7 +17,7 @@ import {
   type ProductSubscription,
 } from 'expo-iap';
 import { subscriptionStatusIOS } from 'expo-iap/build/modules/ios';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { currentOwnerId } from './account';
 import { PLANS } from './billing-plans';
 import { clearLoginSubscription, cachedLoginPlan, loginPlanAllows, newRentalBlockNote, readLoginPlan, saveLoginSubscription, clearBillingStore, ensureBillingCode, saveBillingStore } from './billing-account';
@@ -650,4 +650,53 @@ export async function trialFilesShouldBeDeleted(now = Date.now()) {
   const login = await readLoginPlan();
   if (!login.known || loginPlanAllows(login, now)) return false;
   return true;
+}
+
+/** While this phone is open, confirm a plan the store is waiting on, then read the active product. */
+export function watchStorePlan() {
+  let checking = false;
+  const look = () => {
+    if (checking || !auth.currentUser) return;
+    checking = true;
+    void (async () => {
+      const state = await Promise.race([
+        NetInfo.fetch().catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 700)),
+      ]);
+      if (state?.isConnected === false) return;
+      await initConnection();
+      const purchases = await getAvailablePurchases({ alsoPublishToEventListenerIOS: false, onlyIncludeActiveItemsIOS: false });
+      for (const purchase of purchases) {
+        if (!PLAN_IDS.includes(purchase.productId)) continue;
+        const waiting = Platform.OS === 'android' && 'isAcknowledgedAndroid' in purchase && purchase.isAcknowledgedAndroid === false && purchase.purchaseState === 'purchased';
+        if (!waiting) continue;
+        await finishTransaction({ purchase, isConsumable: false }).catch(() => undefined);
+      }
+      await refreshSubscription(false);
+    })().catch(() => undefined).finally(() => {
+      checking = false;
+    });
+  };
+  const updated = purchaseUpdatedListener((purchase) => {
+    if (!PLAN_IDS.includes(purchase.productId) || !auth.currentUser) return;
+    const waiting = Platform.OS !== 'android' || !('isAcknowledgedAndroid' in purchase) || purchase.isAcknowledgedAndroid !== true;
+    if (!waiting) return;
+    void finishTransaction({ purchase, isConsumable: false })
+      .then(() => refreshSubscription(false))
+      .catch(() => undefined);
+  });
+  look();
+  const unsub = NetInfo.addEventListener((state) => {
+    if (state.isConnected !== false) look();
+  });
+  const active = AppState.addEventListener('change', (next) => {
+    if (next === 'active') look();
+  });
+  const pulse = setInterval(look, 20000);
+  return () => {
+    updated.remove();
+    unsub();
+    active.remove();
+    clearInterval(pulse);
+  };
 }

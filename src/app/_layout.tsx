@@ -11,6 +11,7 @@ import { claimExistingRecords, consumeOpeningAccount, needsEmailVerification, wa
 import { reportProblem } from '../problem-report';
 import { auth } from '../firebase';
 import { syncAll, watchConnection, watchRemoteRentals } from '../fleet-store';
+import { watchStorePlan } from '../billing';
 import { OfflineWall } from '../components/offline-gate';
 import { OpeningSplash } from '../components/opening-splash';
 import { theme } from '../theme';
@@ -159,6 +160,7 @@ export default function RootLayout() {
     };
   }, [openAccount]);
   useEffect(() => watchLogin(), []);
+  useEffect(() => watchStorePlan(), []);
   useEffect(() => {
     if (Platform.OS === 'web' || !FileSystem.documentDirectory) return;
     const file = `${FileSystem.documentDirectory}crash.txt`;
