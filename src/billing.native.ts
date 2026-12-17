@@ -20,7 +20,7 @@ import { subscriptionStatusIOS } from 'expo-iap/build/modules/ios';
 import { auth, db } from './firebase';
 import { currentOwnerId } from './account';
 import { PLANS } from './billing-plans';
-import { clearLoginSubscription, cachedLoginPlan, loginPlanAllows, newRentalBlockNote, readLoginPlan, saveLoginSubscription, clearBillingStore, ensureBillingCode, saveBillingStore } from './billing-account';
+import { clearLoginSubscription, cachedLoginPlan, loginPlanAllows, newRentalBlockNote, readLoginPlan, saveLoginSubscription, clearBillingStore, ensureBillingCode, readBillingStore, saveBillingStore } from './billing-account';
 import { savePlanLimit, startDowngradeHold, loadPlanLimit } from './plan';
 import { decidePlanChange, earlierSchedule, isPlanSize, storeAcceptedChange, type PlanSize, type ScheduledPlan } from './plan-change';
 
@@ -320,6 +320,17 @@ async function holdSmallerPlan(limit: number) {
   }
 }
 
+async function thisPhonePays() {
+  const store = await readBillingStore().catch(() => null);
+  return (store === 'apple' && Platform.OS === 'ios') || (store === 'google' && Platform.OS === 'android');
+}
+
+async function endPaidPlan() {
+  await savePlanLimit(null).catch(() => undefined);
+  await clearLoginSubscription().catch(() => undefined);
+  await clearBillingStore().catch(() => undefined);
+}
+
 export async function refreshSubscription(claim = false, purchasedProductId = ''): Promise<SubscriptionState> {
   const uid = currentOwnerId();
   const previous = await readCache();
@@ -366,7 +377,8 @@ export async function refreshSubscription(claim = false, purchasedProductId = ''
     if (!forOwner) {
       const chosen = await applyChoice(undefined);
       if (!chosen.limit) {
-        if (chosen.scheduled && chosen.scheduled.until > Date.now() && previous?.limit) {
+        if (!claim && await thisPhonePays()) await endPaidPlan();
+        else if (chosen.scheduled && chosen.scheduled.until > Date.now() && previous?.limit) {
           const next = { active: true, limit: previous.limit, checkedAt: Date.now(), uid, fromStore: true as const, renewsAt: chosen.renewsAt, pendingLimit: waitingLimit(previous.limit, chosen.scheduled) };
           await writeCache({ active: true, limit: previous.limit, checkedAt: next.checkedAt, uid });
           return next;
@@ -408,11 +420,7 @@ export async function refreshSubscription(claim = false, purchasedProductId = ''
         return next;
       }
       const expired = known.length > 0 && known.every((item) => item.isActive === false || (expiresAt(item) > 0 && expiresAt(item) <= Date.now()));
-      if (expired) {
-        await savePlanLimit(null);
-        await clearLoginSubscription();
-        await clearBillingStore();
-      }
+      if (expired && !claim && await thisPhonePays()) await endPaidPlan();
       const next = { active: false, limit: null, checkedAt: Date.now(), uid, fromStore: true as const };
       await writeCache({ active: false, limit: null, checkedAt: next.checkedAt, uid });
       return next;
