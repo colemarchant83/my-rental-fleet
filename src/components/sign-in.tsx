@@ -3,6 +3,7 @@ import { ActivityIndicator, Linking, StyleSheet, Text, TextInput, View } from 'r
 import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accountError, consumeOpeningAccount, createAccount, emailIsVerified, markOpeningAccount, resetPassword, sendVerificationEmail, signedInEmail, signInAccount, signOutAccount } from '../account';
+import { ensureBillingCode } from '../billing-account';
 import { theme } from '../theme';
 
 const RESET_NOTE =
@@ -40,8 +41,10 @@ export function SignInScreen() {
     setNotice('');
     markOpeningAccount();
     try {
-      if (mode === 'up') await createAccount(email, password);
-      else await signInAccount(email, password);
+      if (mode === 'up') {
+        await createAccount(email, password);
+        await ensureBillingCode().catch(() => undefined);
+      } else await signInAccount(email, password);
     } catch (err) {
       consumeOpeningAccount();
       setError(accountError(err));

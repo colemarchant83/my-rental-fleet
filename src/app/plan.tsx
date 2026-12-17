@@ -4,7 +4,8 @@ import { Pressable } from '@/components/pressable';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { currentOwnerId } from '../account';
-import { PLANS, purchasePlan, refreshSubscription, restorePlan, storeIsBilling, storePaysForOtherLogin, trialFileStart } from '../billing';
+import { readBillingStore } from '../billing-account';
+import { PLANS, purchasePlan, refreshSubscription, restorePlan, storePaysForOtherLogin, trialFileStart } from '../billing';
 import { watchPlanLimit } from '../plan';
 import { theme } from '../theme';
 
@@ -53,28 +54,23 @@ export default function PlanScreen() {
     setError('');
     setSaved('');
     const already = usedTrial || limit != null;
+    const otherStore = 'This email already has a plan. It works on this phone. Buying here would start a second charge. Cancel the other store first if you want to switch.';
     try {
       if (Platform.OS !== 'web') {
-        try {
-          if (await storePaysForOtherLogin()) {
-            setError('This store account already pays for a different login.');
-            return;
-          }
-        } catch {
-          setError('The store did not answer.');
+        const savedStore = await readBillingStore();
+        const here = Platform.OS === 'ios' ? 'apple' : 'google';
+        if (savedStore && savedStore !== here) {
+          setError(otherStore);
           return;
         }
-        if (limit != null) {
-          let here = false;
+        if (!savedStore) {
           try {
-            here = await storeIsBilling();
+            if (await storePaysForOtherLogin()) {
+              setError('This store account already pays for a different login.');
+              return;
+            }
           } catch {
-            setError('The store did not answer.');
-            return;
-          }
-          if (!here) {
-            setError('This email already has a plan. It works on this phone. Buying here would start a second charge. Cancel the other store first if you want to switch.');
-            return;
+            // This yard has no paying store yet. A missed store answer does not decide. The sheet can open.
           }
         }
       }
@@ -88,7 +84,7 @@ export default function PlanScreen() {
       setTick((value) => value + 1);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'The purchase did not finish.';
-      if (message !== 'The store did not answer.') setError(message);
+      setError(message);
     } finally {
       setBusy(false);
     }

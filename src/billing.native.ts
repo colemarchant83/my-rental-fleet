@@ -20,7 +20,7 @@ import { subscriptionStatusIOS } from 'expo-iap/build/modules/ios';
 import { db } from './firebase';
 import { currentOwnerId } from './account';
 import { PLANS } from './billing-plans';
-import { clearLoginSubscription, cachedLoginPlan, loginPlanAllows, newRentalBlockNote, readLoginPlan, saveLoginSubscription } from './billing-account';
+import { clearLoginSubscription, cachedLoginPlan, loginPlanAllows, newRentalBlockNote, readLoginPlan, saveLoginSubscription, clearBillingStore, ensureBillingCode, saveBillingStore } from './billing-account';
 import { savePlanLimit, startDowngradeHold, loadPlanLimit } from './plan';
 import { decidePlanChange, earlierSchedule, isPlanSize, storeAcceptedChange, type PlanSize, type ScheduledPlan } from './plan-change';
 
@@ -407,13 +407,11 @@ export async function refreshSubscription(claim = false, purchasedProductId = ''
         await writeCache({ active: true, limit: previous.limit, checkedAt: next.checkedAt, uid });
         return next;
       }
-      const expired = known.length > 0 && known.every((item) => {
-        const exp = expiresAt(item);
-        return exp > 0 && exp <= Date.now();
-      });
+      const expired = known.length > 0 && known.every((item) => item.isActive === false || (expiresAt(item) > 0 && expiresAt(item) <= Date.now()));
       if (expired) {
         await savePlanLimit(null);
         await clearLoginSubscription();
+        await clearBillingStore();
       }
       const next = { active: false, limit: null, checkedAt: Date.now(), uid, fromStore: true as const };
       await writeCache({ active: false, limit: null, checkedAt: next.checkedAt, uid });
@@ -429,6 +427,7 @@ export async function refreshSubscription(claim = false, purchasedProductId = ''
     const appliedUntil = chosen.scheduled?.applied && chosen.scheduled.endsAt > Date.now() ? chosen.scheduled.endsAt : 0;
     const until = Math.max(storeUntil, appliedUntil) || Date.now() + 31 * DAY;
     await saveLoginSubscription(until, limit);
+    await saveBillingStore(Platform.OS === 'ios' ? 'apple' : 'google');
     await rememberTrialStart(forOwner.transactionDate || Date.now());
     const next = { active: true, limit, checkedAt: Date.now(), uid, fromStore: true as const, renewsAt: chosen.renewsAt, pendingLimit: waitingLimit(limit, chosen.scheduled) };
     await writeCache({ active: true, limit, checkedAt: next.checkedAt, uid });
@@ -474,7 +473,7 @@ export async function subscriptionAllowsNewRental() {
     if (fresh.active) return true;
     if (fresh.blocked) return loginPlanAllows(await readLoginPlan());
   } catch {
-    return cachedPlanAllows(uid);
+    return cachedPlanAllows(currentOwnerId());
   }
   const login = await readLoginPlan();
   return loginPlanAllows(login);
@@ -560,13 +559,10 @@ export function purchasePlan(limit: 5 | 10 | 30) {
         return state;
       };
       try {
+        const billingCode = await ensureBillingCode();
         await withTimeout(initConnection(), 8000);
-        if (await storePaysForOtherLogin()) {
-          finish(new Error('This store account already pays for a different login.'));
-          return;
-        }
-        await withTimeout(finishPendingPlans(), 8000);
-        before = await withTimeout(currentStoreLimit(), 8000);
+        await withTimeout(finishPendingPlans(), 8000).catch(() => undefined);
+        before = await withTimeout(currentStoreLimit(), 8000).catch(() => null);
         const started = Date.now();
         updated = purchaseUpdatedListener((purchase) => {
           if (purchase.productId !== productId) return;
@@ -577,13 +573,16 @@ export function purchasePlan(limit: 5 | 10 | 30) {
           }
           void finishTransaction({ purchase, isConsumable: false })
             .then(() => readOutcome(true))
-            .then((state) => finish(outcomeError(state, true)))
+            .then(async (state) => {
+              if (!outcomeError(state, true)) await saveBillingStore(Platform.OS === 'ios' ? 'apple' : 'google').catch(() => undefined);
+              finish(outcomeError(state, true));
+            })
             .catch((error: unknown) => finish(error instanceof Error ? error : new Error('The subscription could not be saved.')));
         });
         failed = purchaseErrorListener((error) => {
           finish(new Error(isUserCancelledError(error) ? 'The purchase was canceled.' : error.message || 'The purchase did not finish.'));
         });
-        const current = Platform.OS === 'android' ? await withTimeout(currentAndroidPlan(), 8000) : null;
+        const current = Platform.OS === 'android' ? await withTimeout(currentAndroidPlan(), 8000).catch(() => null) : null;
         const changing = Boolean(current && current.productId !== productId);
         if (changing && !current?.token) {
           finish(new Error('The current plan could not be found to change it.'));
@@ -597,9 +596,10 @@ export function purchasePlan(limit: 5 | 10 | 30) {
         await requestPurchase({
           type: 'subs',
           request: {
-            apple: { sku: productId },
+            apple: { sku: productId, appAccountToken: billingCode },
             google: {
               skus: [productId],
+              obfuscatedAccountId: billingCode,
               subscriptionOffers: token ? [{ sku: productId, offerToken: token }] : undefined,
               purchaseToken: changing && current ? current.token : undefined,
               subscriptionProductReplacementParams: changing && current ? {
@@ -612,6 +612,7 @@ export function purchasePlan(limit: 5 | 10 | 30) {
         if (settled) return;
         const downgrading = before != null && limit < before;
         const state = await readOutcome(downgrading);
+        if (!outcomeError(state, downgrading)) await saveBillingStore(Platform.OS === 'ios' ? 'apple' : 'google').catch(() => undefined);
         finish(outcomeError(state, downgrading));
       } catch (error) {
         finish(error instanceof Error ? error : new Error('The store could not open this plan. The plan has to be set up in the app store before it can be purchased.'));
