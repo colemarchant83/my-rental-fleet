@@ -53,7 +53,6 @@ export default function PlanScreen() {
     setError('');
     setSaved('');
     const already = usedTrial || limit != null;
-    const alreadyOnLogin = 'This email already has a plan. It works on this phone. Buying here would start a second charge. Cancel the other store first if you want to switch.';
     try {
       if (Platform.OS !== 'web') {
         try {
@@ -62,7 +61,7 @@ export default function PlanScreen() {
             return;
           }
         } catch {
-          setError(limit != null ? alreadyOnLogin : 'The store did not answer.');
+          setError('The store did not answer.');
           return;
         }
         if (limit != null) {
@@ -70,11 +69,11 @@ export default function PlanScreen() {
           try {
             here = await storeIsBilling();
           } catch {
-            setError(alreadyOnLogin);
+            setError('The store did not answer.');
             return;
           }
           if (!here) {
-            setError(alreadyOnLogin);
+            setError('This email already has a plan. It works on this phone. Buying here would start a second charge. Cancel the other store first if you want to switch.');
             return;
           }
         }
