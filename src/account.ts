@@ -7,6 +7,9 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
+import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import { collection, getDocs, query, updateDoc, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
 
@@ -86,6 +89,70 @@ export async function emailIsVerified() {
 
 export async function signOutAccount() {
   await signOut(auth);
+}
+
+function yardKey(key: string) {
+  return key.startsWith('fleet.') || key.startsWith('fleet-') || key.startsWith('mrf-');
+}
+
+/** Removes the yard stored on this phone. Does not delete the login. */
+export async function eraseLocalYard() {
+  const keys = await AsyncStorage.getAllKeys().catch(() => [] as string[]);
+  const mine = keys.filter(yardKey);
+  if (mine.length) await AsyncStorage.multiRemove(mine).catch(() => undefined);
+  if (typeof localStorage !== 'undefined') {
+    for (const key of Object.keys(localStorage)) {
+      if (yardKey(key)) localStorage.removeItem(key);
+    }
+  }
+}
+
+async function phoneOffline() {
+  const state = await Promise.race([
+    NetInfo.fetch().catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 700)),
+  ]);
+  return state?.isConnected === false;
+}
+
+function loginIsGone(error: unknown) {
+  const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
+  return code === 'auth/user-not-found' || code === 'auth/user-disabled';
+}
+
+/** One watch for the whole app. A phone with no service is left alone. */
+export function watchLogin() {
+  let checking = false;
+  const look = () => {
+    if (checking || !auth.currentUser) return;
+    checking = true;
+    void (async () => {
+      const user = auth.currentUser;
+      if (!user || await phoneOffline()) return;
+      try {
+        await user.reload();
+      } catch (error) {
+        if (!loginIsGone(error) || auth.currentUser?.uid !== user.uid) return;
+        await eraseLocalYard();
+        await signOut(auth).catch(() => undefined);
+      }
+    })().finally(() => {
+      checking = false;
+    });
+  };
+  look();
+  const unsub = NetInfo.addEventListener((state) => {
+    if (state.isConnected !== false) look();
+  });
+  const active = AppState.addEventListener('change', (next) => {
+    if (next === 'active') look();
+  });
+  const pulse = setInterval(look, 20000);
+  return () => {
+    unsub();
+    active.remove();
+    clearInterval(pulse);
+  };
 }
 
 /** Old records with no owner are claimed. This looks only for those, never every yard's history. */

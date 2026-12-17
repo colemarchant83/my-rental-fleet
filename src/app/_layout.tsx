@@ -7,7 +7,7 @@ import { Stack, usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackLink, HomeButton, RefreshButton } from '../components/back-link';
 import { SignInScreen, VerifyEmailScreen } from '../components/sign-in';
-import { claimExistingRecords, consumeOpeningAccount, needsEmailVerification, watchAccount } from '../account';
+import { claimExistingRecords, consumeOpeningAccount, needsEmailVerification, watchAccount, watchLogin } from '../account';
 import { reportProblem } from '../problem-report';
 import { auth } from '../firebase';
 import { syncAll, watchConnection, watchRemoteRentals } from '../fleet-store';
@@ -158,6 +158,7 @@ export default function RootLayout() {
       clearTimeout(giveUp);
     };
   }, [openAccount]);
+  useEffect(() => watchLogin(), []);
   useEffect(() => {
     if (Platform.OS === 'web' || !FileSystem.documentDirectory) return;
     const file = `${FileSystem.documentDirectory}crash.txt`;

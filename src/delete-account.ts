@@ -1,12 +1,10 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { deleteUser } from 'firebase/auth';
 import { addDoc, collection, deleteDoc, getDocs, query, serverTimestamp, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { eraseLocalYard } from './account';
 import { deleteVehicleRecord, loadCachedVehicles } from './fleet-store';
 import { deleteMaintenance, loadMaintenance } from './maintenance-store';
 import { deleteStoredObject } from './r2';
-
-const LOCAL_KEYS = ['fleet.rentals.v1', 'fleet.covers.v1', 'fleet.vehicles.v1', 'fleet.maintenance.v1'];
 
 function collectUrls(value: unknown, urls: string[]) {
   if (!value || typeof value !== 'object') return;
@@ -67,7 +65,7 @@ export async function deleteAccount() {
     }
   }
 
-  await AsyncStorage.multiRemove([...LOCAL_KEYS, `fleet.vehicles.v1.${uid}`]);
+  await eraseLocalYard();
   try {
     await deleteUser(user);
   } catch (err) {
