@@ -4,7 +4,7 @@ import { Pressable } from '@/components/pressable';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { currentOwnerId } from '../account';
-import { PLANS, purchasePlan, refreshSubscription, restorePlan, storeIsBilling, trialFileStart } from '../billing';
+import { PLANS, purchasePlan, refreshSubscription, restorePlan, storeIsBilling, storePaysForOtherLogin, trialFileStart } from '../billing';
 import { watchPlanLimit } from '../plan';
 import { theme } from '../theme';
 
