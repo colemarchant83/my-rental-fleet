@@ -334,6 +334,14 @@ async function holdSmallerPlan(limit: number) {
   }
 }
 
+/** Save a plan the store changed. The same plan leaves the hold alone so the rentals screen does not jump. */
+async function saveChangedPlan(limit: number) {
+  const saved = await loadPlanLimit().catch(() => null);
+  if (saved === limit) return;
+  await savePlanLimit(limit);
+  await holdSmallerPlan(limit);
+}
+
 async function thisPhonePays() {
   const store = await readBillingStore().catch(() => null);
   return (store === 'apple' && Platform.OS === 'ios') || (store === 'google' && Platform.OS === 'android');
@@ -402,8 +410,7 @@ export async function refreshSubscription(claim = false, purchasedProductId = ''
         return next;
       }
       try {
-        await savePlanLimit(chosen.limit);
-        await holdSmallerPlan(chosen.limit);
+        await saveChangedPlan(chosen.limit);
       } catch {
         // The machine count is checked again on the plan screen.
       }
@@ -440,8 +447,7 @@ export async function refreshSubscription(claim = false, purchasedProductId = ''
       return next;
     }
     try {
-      await savePlanLimit(limit);
-      await holdSmallerPlan(limit);
+      await saveChangedPlan(limit);
     } catch {
       // The machine count is checked again on the plan screen.
     }
