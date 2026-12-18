@@ -4,4 +4,4 @@ export const PLANS = [
   { limit: 30 as const, id: 'com.myrentalfleet.app.plan30', price: '$99.99' },
 ];
 
-export const SUBSCRIBE_NOTE = 'Subscribe in the iPhone or Android app before starting a new rental. A 14-day free trial is included. The store does not charge during those 14 days.';
+export const SUBSCRIBE_NOTE = 'Subscribe in the iPhone or Android app before starting a new rental.';
