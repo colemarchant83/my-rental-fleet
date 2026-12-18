@@ -20,9 +20,14 @@ export default function PlanScreen() {
   const [saved, setSaved] = useState('');
   const [usedTrial, setUsedTrial] = useState(false);
   const [tick, setTick] = useState(0);
+  const [planKnown, setPlanKnown] = useState(false);
+  const [otherPay, setOtherPay] = useState(false);
 
   useEffect(() => {
-    const stop = watchPlanLimit(setLimit);
+    const stop = watchPlanLimit((next) => {
+      setLimit(next);
+      setPlanKnown(true);
+    });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       if (timer) clearTimeout(timer);
@@ -52,6 +57,31 @@ export default function PlanScreen() {
       if (timer) clearTimeout(timer);
     };
   }, [tick]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !planKnown || limit != null) {
+      setOtherPay(false);
+      return;
+    }
+    let stop = false;
+    void (async () => {
+      try {
+        const savedStore = await readBillingStore();
+        if (stop) return;
+        if (savedStore) {
+          setOtherPay(false);
+          return;
+        }
+        const blocked = await storePaysForOtherLogin();
+        if (!stop) setOtherPay(blocked);
+      } catch {
+        if (!stop) setOtherPay(false);
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [planKnown, limit, tick]);
 
   const buy = async (size: 5 | 10 | 30) => {
     setBusy(true);
@@ -116,7 +146,7 @@ export default function PlanScreen() {
       <Text style={styles.body}>{limit || usedTrial
         ? 'A plan is billed by the App Store or Google Play, not by this app. Buy it on one phone. Every phone signed in to this same email can use it. Changing plans does not start another free trial. The one free trial is used the first time a plan is bought.'
         : 'A plan is billed by the App Store or Google Play, not by this app. Buy it on one phone. Every phone signed in to this same email can use it. A new subscription includes a 14-day free trial. The store does not charge during those 14 days. Unless you cancel at least 24 hours before the trial ends, the store starts the paid plan.'}</Text>
-      <Text style={styles.ownerNote}>If this phone already pays for another login, it cannot buy a new plan until that subscription is canceled.</Text>
+      {otherPay ? <Text style={styles.ownerNote}>If this phone already pays for another login, it cannot buy a new plan until that subscription is canceled.</Text> : null}
       <Text style={styles.current}>{limit ? `Current plan: up to ${limit} machines` : 'No plan yet'} · You have {machines.length}</Text>
       <View style={styles.row}>
         {PLANS.map((plan) => (
