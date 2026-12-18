@@ -135,13 +135,7 @@ export default function PlanScreen() {
       {limit && machines.length > limit ? (
         <Text style={styles.error}>This plan covers {limit} machines. You have {machines.length}. Delete the extra machines or move to a larger plan. New rentals stop while the extra machines are still here. You can still open old cards, save any you need, and check in a machine that is already out.</Text>
       ) : null}
-      <Text style={styles.heading}>Your machines</Text>
-      <Text style={styles.body}>Delete extra machines from Add/Delete Vehicle. The delete step warns you that the cards, photos, and video are erased.</Text>
-      {machines.map((item) => (
-        <View key={item.id} style={styles.machine}>
-          <Text style={styles.machineName}>{item.nickname || item.yearMakeModel || 'Untitled'}</Text>
-        </View>
-      ))}
+      <Text style={styles.changeNote}>Moving to a lower plan keeps the higher plan until the billing period renews. Moving to a higher plan starts that plan right away.</Text>
     </ScrollView>
   );
 }
@@ -151,7 +145,6 @@ const styles = StyleSheet.create({
   content: { padding: 22, paddingBottom: 48, maxWidth: 640, width: '100%', alignSelf: 'center' },
   title: { color: theme.text, fontSize: 32, fontWeight: '800' },
   current: { color: theme.text, fontWeight: '800', marginTop: 16 },
-  heading: { color: theme.text, fontSize: 20, fontWeight: '800', marginTop: 22 },
   body: { color: theme.muted, fontSize: 16, lineHeight: 22, marginTop: 8 },
   row: { gap: 8, marginTop: 14 },
   choice: { backgroundColor: theme.card, borderWidth: 1, borderColor: theme.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 },
@@ -162,8 +155,7 @@ const styles = StyleSheet.create({
   pending: { color: theme.text, marginTop: 8, lineHeight: 20 },
   restore: { marginTop: 14, alignSelf: 'flex-start' },
   restoreText: { color: theme.action, fontWeight: '800' },
-  machine: { marginTop: 10, backgroundColor: theme.card, borderRadius: 14, borderWidth: 1, borderColor: theme.line, padding: 14 },
-  machineName: { color: theme.text, fontWeight: '800' },
+  changeNote: { color: theme.text, fontWeight: '800', marginTop: 22, lineHeight: 22 },
   error: { color: theme.danger, marginTop: 14, lineHeight: 20 },
   saved: { color: theme.text, marginTop: 14, lineHeight: 20 },
 });
