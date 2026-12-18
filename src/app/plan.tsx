@@ -67,14 +67,15 @@ export default function PlanScreen() {
           setError(otherStore);
           return;
         }
-        if (!savedStore) {
-          try {
-            if (await storePaysForOtherLogin()) {
-              setError('This store account already pays for a different login.');
-              return;
-            }
-          } catch {
-            // This yard has no paying store yet. A missed store answer does not decide. The sheet can open.
+        try {
+          if (await storePaysForOtherLogin()) {
+            setError('This store account already pays for a different login.');
+            return;
+          }
+        } catch {
+          if (savedStore !== here) {
+            setError('This store account already pays for a different login.');
+            return;
           }
         }
       }
