@@ -116,6 +116,7 @@ export default function PlanScreen() {
       <Text style={styles.body}>{limit || usedTrial
         ? 'A plan is billed by the App Store or Google Play, not by this app. Buy it on one phone. Every phone signed in to this same email can use it. Changing plans does not start another free trial. The one free trial is used the first time a plan is bought.'
         : 'A plan is billed by the App Store or Google Play, not by this app. Buy it on one phone. Every phone signed in to this same email can use it. A new subscription includes a 14-day free trial. The store does not charge during those 14 days. Unless you cancel at least 24 hours before the trial ends, the store starts the paid plan.'}</Text>
+      <Text style={styles.ownerNote}>If this phone already pays for another login, it cannot buy a new plan until that subscription is canceled.</Text>
       <Text style={styles.current}>{limit ? `Current plan: up to ${limit} machines` : 'No plan yet'} · You have {machines.length}</Text>
       <View style={styles.row}>
         {PLANS.map((plan) => (
@@ -146,6 +147,7 @@ const styles = StyleSheet.create({
   title: { color: theme.text, fontSize: 32, fontWeight: '800' },
   current: { color: theme.text, fontWeight: '800', marginTop: 16 },
   body: { color: theme.muted, fontSize: 16, lineHeight: 22, marginTop: 8 },
+  ownerNote: { color: theme.text, fontWeight: '800', marginTop: 12, lineHeight: 22 },
   row: { gap: 8, marginTop: 14 },
   choice: { backgroundColor: theme.card, borderWidth: 1, borderColor: theme.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 },
   choiceOn: { borderColor: theme.accent, borderWidth: 2 },
