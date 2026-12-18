@@ -204,7 +204,7 @@ export async function storeIsBilling() {
   return Boolean(pickInForce(active));
 }
 
-/** True when the receipt on this phone is already tied to a different login. Does not change that receipt or this login's plan. */
+/** True when the receipt on this phone belongs to a different login, or to no login. Does not change that receipt or this login's plan. */
 export async function storePaysForOtherLogin() {
   const uid = currentOwnerId();
   if (!uid) return false;
@@ -217,16 +217,60 @@ export async function storePaysForOtherLogin() {
   const latest = [...known].sort((a, b) => (b.transactionDate || 0) - (a.transactionDate || 0))[0];
   const forOwner = current || latest;
   if (!forOwner) return false;
-  const deviceOwner = await readStoreOwner();
-  const keys = storeKeys(forOwner);
-  let ownedHere = false;
-  for (const key of keys) {
-    const snap = await getDoc(doc(db, 'storePlans', planDocId(key)));
-    const owner = snap.get('ownerId');
-    if (typeof owner === 'string' && owner && owner !== uid) return true;
-    if (owner === uid) ownedHere = true;
+  const tie = await receiptTie(uid, forOwner);
+  return tie !== 'mine';
+}
+
+function purchaseAccountCode(purchase: { appAccountToken?: string | null; obfuscatedAccountIdAndroid?: string | null; obfuscatedAccountId?: string | null }) {
+  return (purchase.appAccountToken || purchase.obfuscatedAccountIdAndroid || purchase.obfuscatedAccountId || '').trim().toLowerCase();
+}
+
+async function loginBillingCode(uid: string) {
+  try {
+    const snap = await getDoc(doc(db, 'accounts', uid));
+    const code = snap.get('billingCode');
+    return typeof code === 'string' ? code.trim().toLowerCase() : '';
+  } catch {
+    return '';
   }
-  return Boolean(deviceOwner && deviceOwner !== uid && !ownedHere);
+}
+
+async function receiptAccountCode() {
+  try {
+    const purchases = await getAvailablePurchases({ alsoPublishToEventListenerIOS: false, onlyIncludeActiveItemsIOS: true });
+    let tag = '';
+    for (const purchase of purchases) {
+      if (!PLAN_IDS.includes(purchase.productId)) continue;
+      const found = purchaseAccountCode(purchase);
+      if (found) tag = found;
+    }
+    return tag;
+  } catch {
+    return '';
+  }
+}
+
+/** mine: this login paid. mismatch: the receipt code is a different login. other: the saved receipt owner is a different login. none: this phone has a subscription that is not this login's. */
+async function receiptTie(uid: string, sub: ActiveSubscription): Promise<'mine' | 'mismatch' | 'other' | 'none'> {
+  const [tag, code] = await Promise.all([receiptAccountCode(), loginBillingCode(uid)]);
+  if (tag && code && tag === code) return 'mine';
+  if (tag && tag !== code) return 'mismatch';
+  const keys = storeKeys(sub);
+  let ownedHere = false;
+  let ownedOther = false;
+  for (const key of keys) {
+    try {
+      const snap = await getDoc(doc(db, 'storePlans', planDocId(key)));
+      const owner = snap.get('ownerId');
+      if (owner === uid) ownedHere = true;
+      else if (typeof owner === 'string' && owner) ownedOther = true;
+    } catch {
+      // A missed record does not make this login the owner.
+    }
+  }
+  if (ownedHere) return 'mine';
+  if (ownedOther) return 'other';
+  return 'none';
 }
 
 async function readCache(): Promise<Cache | null> {
@@ -274,8 +318,15 @@ async function claimStorePlan(keys: string[], uid: string, claim: boolean): Prom
     try {
       const snap = await getDoc(doc(db, 'storePlans', planDocId(key)));
       const owner = snap.get('ownerId');
-      if (typeof owner === 'string' && owner) {
-        if (owner !== uid) return 'other';
+      if (typeof owner === 'string' && owner && owner !== uid) {
+        if (!claim) return 'other';
+        try {
+          await setDoc(doc(db, 'storePlans', planDocId(key)), { ownerId: uid, claimedAt: Date.now() }, { merge: true });
+          ownedHere = true;
+        } catch {
+          return 'other';
+        }
+      } else if (owner === uid) {
         ownedHere = true;
       } else {
         open.push(key);
@@ -380,7 +431,6 @@ export async function refreshSubscription(claim = false, purchasedProductId = ''
     const forOwner = current || latest;
     const saved = await readNextPlan(uid);
     const bought = limitFor(purchasedProductId);
-    const deviceOwner = await readStoreOwner();
     const applyChoice = async (activeSub: ActiveSubscription | undefined) => {
       const chosen = decidePlanChange({
         now: Date.now(),
@@ -420,14 +470,16 @@ export async function refreshSubscription(claim = false, purchasedProductId = ''
       await writeCache({ active: true, limit: chosen.limit, checkedAt: next.checkedAt, uid });
       return next;
     }
-    const owner = await claimStorePlan(storeKeys(forOwner), uid, claim || deviceOwner === uid);
-    if (owner === 'other') {
+    const tie = await receiptTie(uid, forOwner);
+    if (tie !== 'mine') {
+      if (tie === 'mismatch' && await thisPhonePays()) await endPaidPlan();
       const next = { active: false, limit: null, checkedAt: Date.now(), uid, fromStore: true as const, blocked: true, storeHasPlan: true };
       await writeCache({ active: false, limit: null, checkedAt: next.checkedAt, uid });
       return next;
     }
-    if (owner !== 'mine' && !claim && deviceOwner !== uid) {
-      const next = { active: false, limit: null, checkedAt: Date.now(), uid, fromStore: true as const, storeHasPlan: true };
+    const owner = await claimStorePlan(storeKeys(forOwner), uid, true);
+    if (owner === 'other') {
+      const next = { active: false, limit: null, checkedAt: Date.now(), uid, fromStore: true as const, blocked: true, storeHasPlan: true };
       await writeCache({ active: false, limit: null, checkedAt: next.checkedAt, uid });
       return next;
     }
@@ -597,6 +649,19 @@ export function purchasePlan(limit: 5 | 10 | 30) {
         const billingCode = await ensureBillingCode();
         await withTimeout(initConnection(), 8000);
         try {
+          if (await storePaysForOtherLogin()) {
+            finish(new Error('This store account already pays for a different login.'));
+            return;
+          }
+        } catch {
+          const saved = await readBillingStore().catch(() => null);
+          const here = Platform.OS === 'ios' ? 'apple' : 'google';
+          if (saved !== here) {
+            finish(new Error('This store account already pays for a different login.'));
+            return;
+          }
+        }
+        try {
           await withTimeout(confirmPurchasedPlans(), 8000);
         } catch {
           finish(new Error('A purchase is still finishing. It has to finish before another plan can be bought.'));
@@ -606,6 +671,11 @@ export function purchasePlan(limit: 5 | 10 | 30) {
         const started = Date.now();
         updated = purchaseUpdatedListener((purchase) => {
           if (purchase.productId !== productId) return;
+          const tag = purchaseAccountCode(purchase);
+          if (tag && tag !== billingCode.trim().toLowerCase()) {
+            void finishTransaction({ purchase, isConsumable: false }).catch(() => undefined);
+            return;
+          }
           const when = asMillis(Number(purchase.transactionDate || 0));
           if (when > 0 && when < started - 2000) {
             void finishTransaction({ purchase, isConsumable: false }).catch(() => undefined);
