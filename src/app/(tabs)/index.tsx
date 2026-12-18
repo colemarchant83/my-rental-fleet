@@ -61,7 +61,9 @@ export default function VehicleListScreen() {
     setPlanHold(plan.hold);
   }), []);
   useEffect(() => {
-    if (!ready || !planHold || !planLimit || vehicles.length > planLimit) return;
+    if (!ready || !planLimit || vehicles.length > planLimit) return;
+    setReturnNote((note) => note.includes('smaller plan') ? '' : note);
+    if (!planHold) return;
     void clearPlanHold();
   }, [ready, planHold, planLimit, vehicles.length]);
 

@@ -54,6 +54,9 @@ export default function VehicleDetail({ vehicleId }: { vehicleId?: string } = {}
       if (!live) return;
       setUnsaved(droppedReturn.current === id ? next.filter((item) => item.mode !== 'checkin') : next);
     });
+    void fleetOverPlan().then((over) => {
+      if (live && !over) setReturnNote((note) => note.includes('smaller plan') ? '' : note);
+    });
     return () => {
       live = false;
     };

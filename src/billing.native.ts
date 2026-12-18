@@ -84,6 +84,20 @@ function nextProductLimit(sub: ActiveSubscription) {
   return nextId ? limitFor(nextId) : null;
 }
 
+async function googleNextLimit() {
+  if (Platform.OS !== 'android') return null;
+  const purchases = await getAvailablePurchases({ alsoPublishToEventListenerIOS: false, onlyIncludeActiveItemsIOS: false });
+  for (const purchase of purchases) {
+    if (!('pendingPurchaseUpdateAndroid' in purchase)) continue;
+    const products = purchase.pendingPurchaseUpdateAndroid?.products || [];
+    for (const id of products) {
+      const limit = limitFor(id);
+      if (limit) return limit;
+    }
+  }
+  return null;
+}
+
 function renewalMoment(sub: ActiveSubscription | undefined) {
   if (!sub) return 0;
   const exp = expiresAt(sub);
@@ -367,7 +381,7 @@ export async function refreshSubscription(claim = false, purchasedProductId = ''
         activeUntil: renewalMoment(activeSub),
         activeStarted: activeSub?.transactionDate || 0,
         bought,
-        storeNext: activeSub ? nextProductLimit(activeSub) : null,
+        storeNext: (activeSub ? nextProductLimit(activeSub) : null) || await googleNextLimit().catch(() => null),
         saved,
       });
       const kept = await writeNextPlan(chosen.scheduled);
@@ -613,7 +627,7 @@ export function purchasePlan(limit: 5 | 10 | 30) {
           finish(new Error('This plan is not in Google Play yet. It has to be added there, with the 14-day free trial, before it can be purchased.'));
           return;
         }
-        await requestPurchase({
+        const purchaseCall = requestPurchase({
           type: 'subs',
           request: {
             apple: { sku: productId, appAccountToken: billingCode },
@@ -629,6 +643,32 @@ export function purchasePlan(limit: 5 | 10 | 30) {
             },
           },
         });
+        const lowering = before != null && limit < before;
+        if (Platform.OS === 'android' && lowering) {
+          let purchaseFailed: unknown;
+          const settledCall = purchaseCall.then(() => 'done' as const, (error) => {
+            purchaseFailed = error;
+            return 'error' as const;
+          });
+          while (!settled) {
+            const status = await Promise.race([
+              settledCall,
+              googleNextLimit().then(async (next) => {
+                if (next === limit) return 'seen' as const;
+                await new Promise((resolveWait) => setTimeout(resolveWait, 600));
+                return 'wait' as const;
+              }),
+            ]);
+            if (status === 'error') throw purchaseFailed;
+            if (status === 'done' || status === 'seen') {
+              const state = await readOutcome(true);
+              if (!outcomeError(state, true)) await saveBillingStore('google').catch(() => undefined);
+              finish(outcomeError(state, true));
+              return;
+            }
+          }
+        }
+        await purchaseCall;
         if (settled) return;
         const downgrading = before != null && limit < before;
         const state = await readOutcome(downgrading);
