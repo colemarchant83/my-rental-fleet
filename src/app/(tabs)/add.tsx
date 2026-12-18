@@ -171,6 +171,7 @@ export default function AddScreen() {
         }
         if (count >= limit) {
           setPlanFull(true);
+          setSaving(false);
           setError(`This plan is full at ${limit} machines. Move to a larger plan before adding another. You can also delete one if you want to stay on this plan. Deleting erases that machine's rental cards, photos, and video.`);
           return;
         }
@@ -196,13 +197,10 @@ export default function AddScreen() {
       const saved = await loadCachedVehicles();
       await saveCachedVehicles([vehicle, ...saved.filter((item) => item.id !== vehicle.id)]);
       if (photoUri) await rememberCover(ref.id, photoUri);
-      resetForm();
-      setStep('menu');
       router.replace('/');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save vehicle');
-    } finally {
       setSaving(false);
+      setError(err instanceof Error ? err.message : 'Could not save vehicle');
     }
   };
 
