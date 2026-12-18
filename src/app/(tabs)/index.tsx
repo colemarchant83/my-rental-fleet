@@ -33,6 +33,7 @@ export default function VehicleListScreen() {
   const [unsavedIds, setUnsavedIds] = useState<string[]>([]);
   const [planLimit, setPlanLimit] = useState<number | null>(null);
   const [planHold, setPlanHold] = useState(false);
+  const [subscribed, setSubscribed] = useState(false);
   const startingCheckout = useRef(false);
   useFocusEffect(useCallback(() => setVisit((value) => value + 1), []));
   useEffect(() => {
@@ -59,15 +60,16 @@ export default function VehicleListScreen() {
   useEffect(() => watchPlanAccount((plan) => {
     setPlanLimit(plan.limit);
     setPlanHold(plan.hold);
+    setSubscribed(plan.subscribed);
   }), []);
   useEffect(() => {
     if (!ready) return;
-    if (planLimit) setReturnNote((note) => note === SUBSCRIBE_NOTE ? '' : note);
+    if (subscribed) setReturnNote((note) => note === SUBSCRIBE_NOTE ? '' : note);
     if (!planLimit || vehicles.length > planLimit) return;
     setReturnNote((note) => note.includes('smaller plan') ? '' : note);
     if (!planHold) return;
     void clearPlanHold();
-  }, [ready, planHold, planLimit, vehicles.length]);
+  }, [ready, planHold, planLimit, vehicles.length, subscribed]);
 
   useEffect(() => {
     let live = true;

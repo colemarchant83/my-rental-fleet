@@ -6,7 +6,7 @@ import { currentOwnerId } from './account';
 
 export const PLAN_SIZES = [5, 10, 30] as const;
 
-export type PlanAccount = { limit: number | null; hold: boolean; credits: number };
+export type PlanAccount = { limit: number | null; hold: boolean; credits: number; subscribed: boolean };
 
 export function readPlanLimit(value: unknown) {
   return value === 5 || value === 10 || value === 30 ? value : null;
@@ -18,10 +18,12 @@ export function machineOnPlan(vehicle: { onPlan?: boolean }) {
 
 function accountFrom(data: Record<string, unknown> | undefined): PlanAccount {
   const credits = data?.reactivationCredits;
+  const expiresAt = Number(data?.subscriptionExpiresAt || 0);
   return {
     limit: readPlanLimit(data?.planLimit),
     hold: data?.planHold === true,
     credits: typeof credits === 'number' && credits > 0 ? credits : 0,
+    subscribed: data?.subscriptionActive === true && expiresAt > Date.now(),
   };
 }
 
@@ -74,12 +76,12 @@ export function watchPlanLimit(onChange: (limit: number | null) => void) {
 export function watchPlanAccount(onChange: (plan: PlanAccount) => void) {
   const uid = currentOwnerId();
   if (!uid) {
-    onChange({ limit: null, hold: false, credits: 0 });
+    onChange({ limit: null, hold: false, credits: 0, subscribed: false });
     return () => undefined;
   }
   return onSnapshot(doc(db, 'accounts', uid), (snap) => {
     onChange(accountFrom(snap.data()));
-  }, () => onChange({ limit: null, hold: false, credits: 0 }));
+  }, () => onChange({ limit: null, hold: false, credits: 0, subscribed: false }));
 }
 
 export async function savePlanLimit(limit: number | null) {
