@@ -20,6 +20,9 @@ function StoreButtons() {
   if (Platform.OS !== 'web') return null;
   return (
     <View style={styles.storeRow}>
+      <View style={styles.comingSoon}>
+        <Text style={styles.comingSoonText}>App Store{'\n'}coming soon!</Text>
+      </View>
       <Pressable
         accessibilityRole="link"
         accessibilityLabel="Get it on Google Play"
@@ -248,8 +251,10 @@ export function VerifyEmailScreen({ onVerified }: { onVerified: () => void }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.bg, padding: 20 },
   brand: { color: theme.text, fontSize: 17, fontWeight: '700' },
-  storeRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 16 },
-  storeBadge: { width: 164, height: 64 },
+  storeRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 16 },
+  storeBadge: { width: 156, height: 60 },
+  comingSoon: { width: 156, height: 60, borderRadius: 12, borderWidth: 1, borderColor: theme.line, backgroundColor: theme.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  comingSoonText: { color: theme.text, fontWeight: '800', fontSize: 13, lineHeight: 16, textAlign: 'center' },
   heading: { color: theme.text, fontSize: 32, fontWeight: '800', marginTop: 18, marginBottom: 18 },
   offlineNote: { color: theme.text, fontSize: 16, lineHeight: 22, fontWeight: '900', marginTop: -6, marginBottom: 16 },
   body: { color: theme.text, fontSize: 16, lineHeight: 22, marginBottom: 16 },
