@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accountError, consumeOpeningAccount, createAccount, emailIsVerified, markOpeningAccount, resetPassword, sendVerificationEmail, signedInEmail, signInAccount, signOutAccount } from '../account';
@@ -9,8 +9,27 @@ import { theme } from '../theme';
 const RESET_NOTE =
   'If that email has an account, a reset link is on the way. Check the inbox and the spam folder, set a new password, then sign in here.';
 
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.myrentalfleet.app';
+const PLAY_BADGE_URL = 'https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png';
+
 function confirmationNote(email: string) {
   return `A confirmation link was sent to ${email || 'your email'}. Check the inbox and the spam folder and tap the link.`;
+}
+
+function StoreButtons() {
+  if (Platform.OS !== 'web') return null;
+  return (
+    <View style={styles.storeRow}>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel="Get it on Google Play"
+        onPress={() => void Linking.openURL(PLAY_STORE_URL)}
+        style={styles.storeBadge}
+      >
+        <Image source={{ uri: PLAY_BADGE_URL }} style={styles.storeBadge} resizeMode="contain" />
+      </Pressable>
+    </View>
+  );
 }
 
 type Mode = 'in' | 'up' | 'reset';
@@ -79,6 +98,7 @@ export function SignInScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top + 28 }]}>
       <Text style={styles.brand}>My Rental Fleet</Text>
+      <StoreButtons />
       <Text style={styles.heading}>{heading}</Text>
       {mode === 'reset' ? null : (
         <Text style={styles.offlineNote}>You must be logged into an account before using offline features. Sign in can only be completed with internet connection.</Text>
@@ -228,6 +248,8 @@ export function VerifyEmailScreen({ onVerified }: { onVerified: () => void }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.bg, padding: 20 },
   brand: { color: theme.text, fontSize: 17, fontWeight: '700' },
+  storeRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 16 },
+  storeBadge: { width: 164, height: 64 },
   heading: { color: theme.text, fontSize: 32, fontWeight: '800', marginTop: 18, marginBottom: 18 },
   offlineNote: { color: theme.text, fontSize: 16, lineHeight: 22, fontWeight: '900', marginTop: -6, marginBottom: 16 },
   body: { color: theme.text, fontSize: 16, lineHeight: 22, marginBottom: 16 },
