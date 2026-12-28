@@ -380,7 +380,7 @@ export default function AddScreen() {
           <>
             <Text style={styles.heading}>Add vehicle</Text>
             <Text style={styles.label}>Nickname</Text>
-            <TextInput style={styles.input} placeholder="e.g. Dad's truck" placeholderTextColor={theme.muted} value={nickname} onChangeText={setNickname} />
+            <TextInput style={styles.input} placeholder="e.g. Unit 12" placeholderTextColor={theme.muted} value={nickname} onChangeText={setNickname} />
             <Text style={styles.label}>Year, make, model</Text>
             <TextInput style={styles.input} placeholder="e.g. 2004 Dodge 3500" placeholderTextColor={theme.muted} value={yearMakeModel} onChangeText={setYearMakeModel} />
             <Text style={styles.label}>VIN or hull number, if it has one</Text>

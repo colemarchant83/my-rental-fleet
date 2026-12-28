@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -162,6 +162,11 @@ export default function PlanScreen() {
       <Pressable style={styles.restore} disabled={busy} onPress={() => void restore()}>
         <Text style={styles.restoreText}>Restore a plan bought on this store</Text>
       </Pressable>
+      {Platform.OS === 'ios' ? (
+        <Pressable style={styles.restore} disabled={busy} onPress={() => void Linking.openURL('https://apps.apple.com/account/subscriptions')}>
+          <Text style={styles.restoreText}>Manage subscriptions</Text>
+        </Pressable>
+      ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {saved ? <Text style={styles.saved}>{saved}</Text> : null}
       {limit && machines.length > limit ? (
