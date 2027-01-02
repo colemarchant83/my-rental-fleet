@@ -9,22 +9,38 @@ import { isMaintenanceShare, loadSharedCard, type SharedCard, type SharedMainten
 import { OfflineGate } from '../components/offline-gate';
 import { theme } from '../theme';
 
+function iphoneBrowser() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const ipad = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  return /iPad|iPhone|iPod/.test(ua) || ipad;
+}
+
 function CardPhoto({ uri }: { uri?: string }) {
   if (!uri) return null;
   if (Platform.OS === 'web') {
+    const ios = iphoneBrowser();
     return createElement('img', {
       alt: '',
       src: uri,
-      style: {
-        display: 'block',
-        width: '100%',
-        height: 'auto',
-        maxHeight: 420,
-        objectFit: 'contain',
-        borderRadius: 12,
-        marginTop: 10,
-        backgroundColor: '#1c1917',
-      },
+      style: ios
+        ? {
+            display: 'block',
+            width: '100%',
+            height: 'auto',
+            borderRadius: 12,
+            marginTop: 10,
+          }
+        : {
+            display: 'block',
+            width: '100%',
+            height: 'auto',
+            maxHeight: 420,
+            objectFit: 'contain',
+            borderRadius: 12,
+            marginTop: 10,
+            backgroundColor: '#1c1917',
+          },
     });
   }
   return <Image source={{ uri }} style={styles.photo} resizeMode="cover" />;

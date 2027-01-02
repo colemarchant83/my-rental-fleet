@@ -87,7 +87,7 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Pro
 
 function playOpeningSplash() {
   if (typeof sessionStorage === 'undefined') return true;
-  if (typeof window !== 'undefined' && (window.location.pathname.startsWith('/privacy') || window.location.pathname.startsWith('/terms') || window.location.pathname.startsWith('/delete-account') || window.location.pathname.startsWith('/email-confirmed'))) return false;
+  if (typeof window !== 'undefined' && (window.location.pathname.startsWith('/privacy') || window.location.pathname.startsWith('/terms') || window.location.pathname.startsWith('/delete-account') || window.location.pathname.startsWith('/email-confirmed') || window.location.pathname.startsWith('/share'))) return false;
   return sessionStorage.getItem('fleet-opened') !== '1';
 }
 
