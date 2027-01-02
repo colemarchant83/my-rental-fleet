@@ -84,6 +84,7 @@ function SharedRental() {
   const [card, setCard] = useState<SharedCard | SharedMaintenance | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [slowOpen, setSlowOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState('');
   const { width } = useWindowDimensions();
@@ -99,6 +100,12 @@ function SharedRental() {
       .then(setCard)
       .catch(() => setError('This link could not be opened.'));
   }, [token]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || card || error) return;
+    const timer = setTimeout(() => setSlowOpen(true), 1500);
+    return () => clearTimeout(timer);
+  }, [card, error]);
 
   const save = () => {
     if (!card) return;
@@ -180,11 +187,14 @@ function SharedRental() {
     );
   }
   if (!card) {
-    return (
-      <View style={styles.page}>
-        <Text style={styles.title}>Opening the rental card...</Text>
-      </View>
-    );
+    if (Platform.OS !== 'web') {
+      return (
+        <View style={styles.page}>
+          <Text style={styles.title}>Opening the rental card...</Text>
+        </View>
+      );
+    }
+    return <View style={styles.page}>{slowOpen ? <Text style={styles.title}>Opening the rental card...</Text> : null}</View>;
   }
 
   return (
